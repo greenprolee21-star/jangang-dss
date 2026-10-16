@@ -1,0 +1,14 @@
+name: 검증 이슈
+description: 적대적 검증에서 REFUTED·NEEDS_PRIMARY·UNVERIFIABLE이 나온 수치
+labels: ["verification"]
+body:
+  - type: input
+    id: claim
+    attributes: {label: claim_id}
+    validations: {required: true}
+  - type: dropdown
+    id: verdict
+    attributes: {label: 판정, options: ["REFUTED", "NEEDS_PRIMARY", "UNVERIFIABLE"]}
+  - type: textarea
+    id: evidence
+    attributes: {label: 증거와 이유, description: "verify.record에 남긴 인용과 이유를 붙인다"}

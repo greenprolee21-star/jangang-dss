@@ -1,0 +1,18 @@
+name: 데이터 확보
+description: 새 데이터·출처를 확보하거나 연결하는 작업
+labels: ["data"]
+body:
+  - type: input
+    id: source
+    attributes: {label: 출처, description: "기관·문서명·URL 또는 정보공개청구 번호"}
+    validations: {required: true}
+  - type: textarea
+    id: decision
+    attributes: {label: 어떤 결정에 쓰이나, description: "① 모니터링 / ② 치유 / ③ 재자연화 중 어디에, 왜"}
+    validations: {required: true}
+  - type: dropdown
+    id: access
+    attributes: {label: 접근 방식, options: ["공개 API (키 불필요)", "공개 API (키 필요)", "공개 문서", "정보공개청구", "문헌"]}
+  - type: input
+    id: owner
+    attributes: {label: 담당}

@@ -1,0 +1,6 @@
+alt_id,name,owner,cost_100m_krw_per_ha,duration_yr,carbon_tco2e_per_ha,ecology_1to5,resource_1to5,acceptance_1to5,risk_reduction,allowed_land_cover
+A,위해성 관리 유지,학생 2,0.5,1,0,3,1,2,0.20,all
+B,안정화 + 바이오차,학생 1,3,2,15,3,3,3,0.60,all
+C,식물정화 + 바이오매스 자원화,학생 1·5,2,8,10,5,4,4,0.50,all
+D,추가 직접정화(토양세척 + 막처리),학생 5,12,2,-20,1,2,3,0.90,all
+E,피복 + 태양광,학생 3,6,1,25,1,3,2,0.70,non_forest

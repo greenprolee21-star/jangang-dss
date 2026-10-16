@@ -1,0 +1,14 @@
+name: 분석·모형 작업
+description: 보간, MCDA, 시나리오 등 계산 작업
+labels: ["analysis"]
+body:
+  - type: dropdown
+    id: module
+    attributes: {label: 모듈, options: ["① 모니터링(보간)", "② 치유(MCDA)", "③ 재자연화(시나리오)", "공통"]}
+  - type: textarea
+    id: goal
+    attributes: {label: 목표와 완료 기준, description: "예: LOOCV RMSE를 기존 모형과 비교해 제시"}
+    validations: {required: true}
+  - type: input
+    id: agent
+    attributes: {label: 파견할 서브에이전트, description: "docs/WORKFLOW.md 5절 참고"}

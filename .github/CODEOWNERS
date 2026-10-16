@@ -1,0 +1,7 @@
+# 영역별 리뷰 담당. 팀원 GitHub 아이디가 정해지면 주석을 풀고 @아이디를 바꾼다.
+* @greenprolee21-star
+# lib/mcda.py            @학생1아이디 @학생5아이디
+# data/                  @학생2아이디
+# verify/                @학생2아이디
+# app.py lib/connectors.py @학생3아이디
+# docs/scenarios/        @학생4아이디

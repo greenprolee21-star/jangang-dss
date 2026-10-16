@@ -1,0 +1,4 @@
+source_id,title,kind,publisher,published_on,is_primary,url,local_path
+REPORT-B,브라운필드 DSS 대학원과제 발표자료 (자료 B),slide,㈜한국종합기술,2026-10-02,false,,verify/sources/report_b_brownfield_deck.pdf
+SLIDE-W07,NbS계획설계 7주차 주간슬라이드,slide,상명대학교 김태한,2026-10-16,false,,verify/sources/slide_w07.pdf
+LAW-SOIL-A3,토양환경보전법 시행규칙 별표3 토양오염우려기준,law,법제처 국가법령정보센터,,true,https://www.law.go.kr,
