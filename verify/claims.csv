@@ -5,3 +5,6 @@ STD-Pb-1,Pb 1지역,200,mg/kg,REPORT-B,24,data/standards.csv?substance=Pb#region
 STD-Cu-1,Cu 1지역,150,mg/kg,REPORT-B,24,data/standards.csv?substance=Cu#region1_mgkg,false
 MOCK-ZONES,구역 위치·위해도·농도,,,,,data/mock_zones.csv,true
 MOCK-ALTS,대안 평가축 값,,,,,data/mock_alternatives.csv,true
+MOCK-SCEN,토지이용 시나리오 배분,,,,,data/mock_scenarios.csv,true
+MOCK-LU,토지이용별 생태계서비스 계수,,,,,data/mock_landuse.csv,true
+MOCK-BH,시료 코어 위치·깊이별 농도,,,,,data/mock_boreholes.csv,true

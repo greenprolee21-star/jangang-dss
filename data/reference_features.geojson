@@ -1,0 +1,76 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "전망산 (구 장항제련소 굴뚝)",
+    "kind": "landmark",
+    "source": "OSM node via Nominatim, © OpenStreetMap contributors (ODbL)",
+    "ground_m": 34.3
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     126.66426,
+     36.00755
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "장항송림산림욕장",
+    "kind": "forest",
+    "source": "OSM way 469919458, © OpenStreetMap contributors (ODbL)"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       126.6640129,
+       36.0146744
+      ],
+      [
+       126.6640783,
+       36.0142891
+      ],
+      [
+       126.6642141,
+       36.0142572
+      ],
+      [
+       126.6650123,
+       36.01407
+      ],
+      [
+       126.6658529,
+       36.0136696
+      ],
+      [
+       126.6698878,
+       36.0135563
+      ],
+      [
+       126.6695395,
+       36.0158954
+      ],
+      [
+       126.6693974,
+       36.0168502
+      ],
+      [
+       126.6650777,
+       36.0178549
+      ],
+      [
+       126.6640129,
+       36.0146744
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

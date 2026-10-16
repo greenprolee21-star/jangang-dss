@@ -50,6 +50,25 @@ def _from_csv():
     return zones, alts, std
 
 
+def load_plans():
+    """토지이용 시나리오와 용도별 계수. 아직 Supabase 표가 없어 저장소 CSV에서만 읽는다."""
+    return pd.read_csv(DATA / "mock_scenarios.csv"), pd.read_csv(DATA / "mock_landuse.csv")
+
+
+def claim_board() -> pd.DataFrame:
+    """수치 레지스트리와 최신 판정. 화면의 '검증' 탭이 쓴다."""
+    adv, det = reg.latest("adversarial"), reg.latest("deterministic")
+    rows = []
+    for c in reg.claims():
+        a, d = adv.get(c["claim_id"]), det.get(c["claim_id"])
+        rows.append({"claim": c["claim_id"], "내용": c["subject"],
+                     "값": "" if c["value"] is None else f"{c['value']:g} {c['unit']}",
+                     "출처": c["source_id"] or "-", "결정적": "MOCK" if c["is_mock"] else (d or {}).get("verdict", "미실행"),
+                     "적대적": "MOCK" if c["is_mock"] else (a["verdict"] if a and a.get("value") == c["value"] else "미검증"),
+                     "이유": (a or {}).get("reason", "") if not c["is_mock"] else "화면에 '목업' 표시"})
+    return pd.DataFrame(rows)
+
+
 def load_tables():
     url, key = secret("SUPABASE_URL"), secret("SUPABASE_ANON_KEY")
     if url and key:

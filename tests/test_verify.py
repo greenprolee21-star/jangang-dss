@@ -61,6 +61,14 @@ def test_gate_catches_unregistered_value(env):
     assert gate.run(strict=False) == 1
 
 
+def test_rank_stability_sums_to_one():
+    from lib.mcda import PRESETS, rank_stability
+    alts = pd.read_csv("data/mock_alternatives.csv")
+    zone = pd.read_csv("data/mock_zones.csv").set_index("zone_id").loc["Z4"]
+    s = rank_stability(alternatives_for_zone(alts, zone), PRESETS["전문가 기본값"], n=50)
+    assert abs(s.sum() - 1) < 1e-9 and set(s.index) == set(alts["alt_id"])
+
+
 def test_forest_zone_excludes_solar_and_ranks():
     alts = pd.read_csv("data/mock_alternatives.csv")
     zone = pd.read_csv("data/mock_zones.csv").set_index("zone_id").loc["Z1"]

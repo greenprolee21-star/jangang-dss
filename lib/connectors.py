@@ -13,6 +13,11 @@ UA = {"User-Agent": "jangang-dss-student/0.1"}
 # 대시보드 기준점: OSM 송림산림욕장 지점 (way 469919458 중심)
 SITE_LAT, SITE_LON = 36.0157, 126.6670
 
+# Open-Meteo 무료 API는 비상업 이용 + CC BY 4.0 출처 표기 조건이다 (https://open-meteo.com/en/terms, 2026-10-16 확인)
+OPEN_METEO_CREDIT = ('<span style="font-size:12px">Weather data by '
+                     '<a href="https://open-meteo.com/" target="_blank">Open-Meteo.com</a> '
+                     '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>)</span>')
+
 
 def _secrets_file_exists() -> bool:
     paths = [Path.home() / ".streamlit" / "secrets.toml", Path.cwd() / ".streamlit" / "secrets.toml"]
@@ -67,8 +72,12 @@ def connector_status() -> list[dict]:
     return [
         {"출처": "Supabase (데이터 백엔드)", "용도": "구역·기준·대안·검증 판정 공유", "키": "SUPABASE_URL, SUPABASE_ANON_KEY",
          "상태": "키 입력됨" if secret("SUPABASE_URL") and secret("SUPABASE_ANON_KEY") else "키 필요 (없으면 CSV 사용)"},
-        {"출처": "Open-Meteo 과거기상", "용도": "대안 E 태양광 발전량", "키": "불필요", "상태": "연결됨"},
-        {"출처": "OpenStreetMap (Carto 배경지도)", "용도": "배경지도", "키": "불필요", "상태": "연결됨"},
+        {"출처": "Open-Meteo 과거기상 (비상업, CC BY 4.0)", "용도": "대안 E 태양광 발전량", "키": "불필요", "상태": "연결됨"},
+        {"출처": "Streamlit 기본 배경지도 (OSM·CARTO)", "용도": "2D 지도", "키": "Streamlit 제공", "상태": "연결됨"},
+        {"출처": "EOxCloudless 위성영상 (비상업, CC BY-NC-SA 4.0)", "용도": "3D 현장 뷰 배경", "키": "불필요", "상태": "연결됨"},
+        {"출처": "Terrain Tiles (AWS Open Data)", "용도": "3D 지형", "키": "불필요", "상태": "연결됨"},
+        {"출처": "CARTO 배경지도 (3D 일반 지도)", "용도": "3D 현장 뷰 배경", "키": "CARTO_KEY",
+         "상태": "키 입력됨" if secret("CARTO_KEY") else "키 없으면 숨김 (CARTO는 키 필수)"},
         {"출처": "OpenAlex", "용도": "공법·LCA 문헌 검색", "키": "불필요", "상태": "연결됨"},
         {"출처": "VWorld 데이터 API", "용도": "지적·행정 경계", "키": "VWORLD_KEY",
          "상태": "키 입력됨" if secret("VWORLD_KEY") else "키 필요 (8주차)"},

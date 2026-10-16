@@ -1,0 +1,8 @@
+land_use,carbon_tc_per_ha,habitat_0to1,runoff_reduction_pct,maintenance_1to5,public_access,color
+습지,120,0.90,40,3,yes,#3b82c4
+생태숲,150,0.80,30,2,yes,#2e7d32
+숲 유지,180,0.85,35,1,yes,#1b5e20
+초지,60,0.50,15,1,yes,#9ccc65
+산업유산 보존,20,0.20,5,4,yes,#8d6e63
+태양광,10,0.10,5,2,no,#f9a825
+에너지작물,70,0.30,15,3,no,#c0ca33
