@@ -1,4 +1,13 @@
 source_id,title,kind,publisher,published_on,is_primary,url,local_path
 REPORT-B,브라운필드 DSS 대학원과제 발표자료 (자료 B),slide,㈜한국종합기술,2026-10-02,false,,verify/sources/report_b_brownfield_deck.pdf
 SLIDE-W07,NbS계획설계 7주차 주간슬라이드,slide,상명대학교 김태한,2026-10-16,false,,verify/sources/slide_w07.pdf
-LAW-SOIL-A3,토양환경보전법 시행규칙 별표3 토양오염우려기준,law,법제처 국가법령정보센터,,true,https://www.law.go.kr,
+LAW-SOIL-A3,토양환경보전법 시행규칙 별표3 토양오염우려기준,law,법제처 국가법령정보센터,2025-08-07,true,https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=287443&chrClsCd=010202&urlMode=lsInfoP&efYd=20260622&ancYnChk=0,verify/sources/law_soil_a3.pdf
+PARAM-GRID_EF,전력배출계수 갱신 주기 단축 (보도자료),report,기후에너지환경부,2025-12-18,true,https://www.korea.kr/briefing/pressReleaseView.do?newsId=156735726,verify/sources/param_GRID_EF.txt
+PARAM-PTERIS_AS,Empirical Evidence of Arsenite Oxidase Gene ... Pteris vittata (IJERPH 19:1796),paper,Han et al.,2022-02-04,true,https://pmc.ncbi.nlm.nih.gov/articles/PMC8835403/,verify/sources/param_PTERIS_AS.txt
+PARAM-SOIL_BD,Basics of Soil Bulk Density PSS-2287 / NRCS Soil Health Guide,report,Oklahoma State Univ. Extension; USDA NRCS,2024,false,https://extension.okstate.edu/,verify/sources/param_SOIL_BD.txt
+PARAM-BIOCHAR_STAB,송림산림욕장 비소 오염토양 철산화물 안정화 외 메타분석 2편,paper,JSGE 21(6); Sci Rep; Front Environ Sci,2016,true,https://koreascience.kr/article/JAKO201609040219034.pdf,verify/sources/param_BIOCHAR_STAB.txt
+PARAM-WASH_EFF,장항 중성 인산염 토양세척 적용가능성 평가 외 2편,paper,임진우 외 (JSGE 19(4)),2014,true,https://koreascience.kr/article/JAKO201427962372080.pdf,verify/sources/param_WASH_EFF.txt
+PARAM-PV_PR,IEA PVPS T13-05:2014 / Fraunhofer ISE Photovoltaics Report,report,IEA PVPS; Fraunhofer ISE,2026-07-14,true,https://www.ise.fraunhofer.de/,verify/sources/param_PV_PR.txt
+PARAM-BLDG_EUI,건물 용도별 에너지 사용량 기준 공개 (보도자료 첨부),dataset,국토교통부 녹색건축과,2025-07-30,true,https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?lcmspage=1&id=95091101,verify/sources/param_BLDG_EUI.txt
+PARAM-BIOMASS_LHV,Productivity and Utilization of Artemisia dubia Biomass (Plants),paper,Jasinskas et al.,2024,true,https://pmc.ncbi.nlm.nih.gov/articles/PMC11055015/,verify/sources/param_BIOMASS_LHV.txt
+PARAM-JANGHANG_FIELD,(구)장항제련소 매입구역 비소 오염도와 위해성평가 외,paper,양경 외 (JSGE 19(4)); Kim et al. (JKMS),2014,true,https://koreascience.or.kr/article/JAKO201427962372081.pdf,verify/sources/param_JANGHANG_FIELD.txt

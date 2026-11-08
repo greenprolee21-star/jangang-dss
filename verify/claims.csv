@@ -8,3 +8,23 @@ MOCK-ALTS,대안 평가축 값,,,,,data/mock_alternatives.csv,true
 MOCK-SCEN,토지이용 시나리오 배분,,,,,data/mock_scenarios.csv,true
 MOCK-LU,토지이용별 생태계서비스 계수,,,,,data/mock_landuse.csv,true
 MOCK-BH,시료 코어 위치·깊이별 농도,,,,,data/mock_boreholes.csv,true
+MOCK-SAMPLES,표층 시료 80점 농도 (침적 가정 생성),,,,,data/mock_samples.csv,true
+PARAM-PHYTO_K,식물정화 연간 비소 제거율 (총농도) (derived),,,,,data/model_params.csv?param_id=PHYTO_K#value,true
+PARAM-PTERIS_REMOVAL,Removal amount of As,123.66,mg/m2·년,PARAM-PTERIS_AS,,data/model_params.csv?param_id=PTERIS_REMOVAL#value,false
+PARAM-PTERIS_SITE_AS,high As content of about,60,mg/kg,PARAM-PTERIS_AS,,data/model_params.csv?param_id=PTERIS_SITE_AS#value,false
+PARAM-SOIL_BD,average bulk density,1.45,g/cm3,PARAM-SOIL_BD,,data/model_params.csv?param_id=SOIL_BD#value,false
+PARAM-ROOT_DEPTH,식물정화 대상 토층 깊이 (assumption),,,,,data/model_params.csv?param_id=ROOT_DEPTH#value,true
+PARAM-STAB_R,bioaccessible As,72,%,PARAM-BIOCHAR_STAB,,data/model_params.csv?param_id=STAB_R#value,false
+PARAM-WASH_EFF,forest land,26.4,%,PARAM-WASH_EFF,,data/model_params.csv?param_id=WASH_EFF#value,false
+PARAM-COVER_R,피복·노출차단 노출 저감률 (assumption),,,,,data/model_params.csv?param_id=COVER_R#value,true
+PARAM-MGMT_R,위해성 관리(출입·식생 관리) 노출 저감률 (assumption),,,,,data/model_params.csv?param_id=MGMT_R#value,true
+PARAM-WASH_START,토양세척 완료 시점 (assumption),,,,,data/model_params.csv?param_id=WASH_START#value,true
+PARAM-PV_EFF,crystalline Silicon,22.7,%,PARAM-PV_PR,,data/model_params.csv?param_id=PV_EFF#value,false
+PARAM-PV_PR,typically,80,%,PARAM-PV_PR,,data/model_params.csv?param_id=PV_PR#value,false
+PARAM-GRID_EF,전력배출계수,0.4173,tCO2eq/MWh,PARAM-GRID_EF,,data/model_params.csv?param_id=GRID_EF#value,false
+PARAM-EUI_EDU,도서관,137,kWh/m2·년,PARAM-BLDG_EUI,,data/model_params.csv?param_id=EUI_EDU#value,false
+PARAM-BIOMASS_Y,Biomass (kg/m,0.82,kg/m2·년,PARAM-PTERIS_AS,,data/model_params.csv?param_id=BIOMASS_Y#value,false
+PARAM-BIOMASS_LHV,MJ kg,17.46,MJ/kg,PARAM-BIOMASS_LHV,,data/model_params.csv?param_id=BIOMASS_LHV#value,false
+PARAM-OCC_M2,관람 공간 1인당 면적 (assumption),,,,,data/model_params.csv?param_id=OCC_M2#value,true
+PARAM-CAL_AS_MAX,Janghang smelter showed the As concentrations,169.8,mg/kg,PARAM-JANGHANG_FIELD,,data/model_params.csv?param_id=CAL_AS_MAX#value,false
+PARAM-CAL_AS_MEAN,Countermeasure Standards,42.7,mg/kg,PARAM-JANGHANG_FIELD,,data/model_params.csv?param_id=CAL_AS_MEAN#value,false

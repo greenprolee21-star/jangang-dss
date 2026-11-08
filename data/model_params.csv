@@ -1,0 +1,20 @@
+param_id,label,value,unit,status,source_id,note
+PHYTO_K,식물정화 연간 비소 제거율 (총농도),,1/년,derived,,PTERIS_REMOVAL ÷ (PTERIS_SITE_AS × SOIL_BD × ROOT_DEPTH)로 코드가 계산. 가장 좋은 해·처리구 값이라 낙관적
+PTERIS_REMOVAL,고사리(Pteris vittata) 비소 제거량 (현장 최대),123.66,mg/m2·년,sourced,PARAM-PTERIS_AS,일본 현장시험 2019 (미생물 접종구)
+PTERIS_SITE_AS,현장시험 토양 비소 농도,60,mg/kg,sourced,PARAM-PTERIS_AS,같은 연구의 고농도 시험지
+SOIL_BD,표토 용적밀도,1.45,g/cm3,sourced,PARAM-SOIL_BD,미국 오클라호마 47개 농경지 평균 (2차 자료)
+ROOT_DEPTH,식물정화 대상 토층 깊이,0.2,m,assumption,,설계 가정
+STAB_R,안정화(철산화물) 생물접근성 비소 저감률,72,%,sourced,PARAM-BIOCHAR_STAB,장항 송림숲 토양 실험. 바이오차가 아닌 철산화물 기준. 같은 논문의 발암 위해도 감소는 약 52%
+WASH_EFF,토양세척 비소 제거 효율 (장항 산림토),26.4,%,sourced,PARAM-WASH_EFF,장항 토양·인산염 세척 실험. 세척 후에도 1지역 기준 미달
+COVER_R,피복·노출차단 노출 저감률,90,%,assumption,,설계 가정
+MGMT_R,위해성 관리(출입·식생 관리) 노출 저감률,40,%,assumption,,설계 가정
+WASH_START,토양세척 완료 시점,2,년,assumption,,공사 기간 가정
+PV_EFF,결정질 실리콘 모듈 효율,22.7,%,sourced,PARAM-PV_PR,Fraunhofer ISE 2024년 4분기 출하 가중 평균
+PV_PR,태양광 성능비,80,%,sourced,PARAM-PV_PR,IEA PVPS Task 13 (요즘 대개 80% 이상)
+GRID_EF,국가 전력 배출계수 (2023),0.4173,tCO2eq/MWh,sourced,PARAM-GRID_EF,기후에너지환경부 2025.12 공표 (소비단 CO2 환산 기준)
+EUI_EDU,공공 문화시설 에너지 사용 원단위 (도서관 중부 중앙값),137,kWh/m2·년,sourced,PARAM-BLDG_EUI,국토교통부 2024 통계. 서천의 중부·남부 구분 미확인
+BIOMASS_Y,고사리 바이오매스 수확량 (현장 최대),0.82,kg/m2·년,sourced,PARAM-PTERIS_AS,일본 현장시험
+BIOMASS_LHV,초본 바이오매스 저위발열량,17.46,MJ/kg,sourced,PARAM-BIOMASS_LHV,쑥속(Artemisia) 펠릿 하한값. 고사리 값 아님. 같은 논문 본문엔 17.92~18.25
+OCC_M2,관람 공간 1인당 면적,5,m2/인,assumption,,설계 가정
+CAL_AS_MAX,보정 목표: 장항 매입구역 표토(0~15 cm) 96점 비소 최댓값,169.8,mg/kg,sourced,PARAM-JANGHANG_FIELD,가상 시료 생성 보정에 사용 (scripts/make_field_data.py)
+CAL_AS_MEAN,보정 목표: 장항 매입구역 표토(0~15 cm) 96점 비소 평균,42.7,mg/kg,sourced,PARAM-JANGHANG_FIELD,가상 시료 생성 보정에 사용

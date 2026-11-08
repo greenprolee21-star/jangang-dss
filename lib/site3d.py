@@ -89,7 +89,8 @@ def zone_slabs(zones: pd.DataFrame, values: dict, exag: float, fills: dict, labe
 
 def deck(basemap_url: str, exag: float, zones_df, cores_df, refs: dict, show_zones=True, show_cores=True, view=None) -> pdk.Deck:
     decoder = {"rScaler": 256 * exag, "gScaler": 1 * exag, "bScaler": exag / 256, "offset": -32768 * exag}
-    layers = [pdk.Layer("TerrainLayer", id="terrain", elevation_data=TERRAIN, texture=basemap_url,
+    layers = [pdk.Layer("TerrainLayer", id="terrain", elevation_data=pdk.types.String(TERRAIN),
+                        texture=pdk.types.String(basemap_url),
                         elevation_decoder=decoder, max_zoom=15, wireframe=False, pickable=False)]
     if show_zones:
         layers.append(pdk.Layer("PolygonLayer", id="zones", data=zones_df, get_polygon="polygon",
@@ -113,7 +114,7 @@ def deck(basemap_url: str, exag: float, zones_df, cores_df, refs: dict, show_zon
                                     data=[{"pos": [lon, lat, z + 110], "text": p["name"]}], get_position="pos",
                                     get_text="text", get_size=15, get_color=[255, 255, 255],
                                     get_background_color=[0, 0, 0, 160], background=True,
-                                    character_set="auto", billboard=True))
+                                    character_set=pdk.types.String("auto"), billboard=True))
         else:
             ring = f["geometry"]["coordinates"][0]
             layers.append(pdk.Layer("PathLayer", id="forest-outline",

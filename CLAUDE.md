@@ -16,7 +16,9 @@
 - main에 직접 푸시하지 않는다. 브랜치 → PR → CI → 리뷰 (CONTRIBUTING.md).
 
 ## 구조
-- app.py — 화면 (탭 4개)
+- app.py — 화면 (① 오염 현황 ② 유출수 ③ 치유 시뮬레이션 ④ 토지이용·에너지 ⑤ 검증)
+- lib/field.py 크리깅 · lib/hydro.py 유출 경로 · lib/remediation.py 치유 시간 모형 · lib/buildings.py 시설 매스·에너지 · lib/maps.py 지도 레이어
+- lib/raster.py 매끈한 히트맵·3D 등고선 · lib/ui.py 화면 꾸미기 · lib/scene3d.py + lib/three/*.js three.js 3D 장면(치유 과정 디오라마, 시설 건축 모델). three.js는 jsDelivr CDN에서 불러오므로 인터넷 연결이 필요하다
 - lib/mcda.py — 평가축 정의와 TOPSIS · lib/connectors.py — 공공데이터와 키 · lib/db.py — Supabase/CSV 읽기
 - data/ — 목업·기준 데이터 (출처: data/README.md)
 - verify/ — 출처·수치 레지스트리, RAG 적재·검색, 결정적 검증, 판정 기록, CI 게이트

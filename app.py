@@ -1,418 +1,514 @@
-"""장항제련소 재자연화 로드맵 결정을 위한 모니터링–치유 연계 대시보드.
+"""장항제련소 재자연화 의사결정 대시보드.
 
-과제 최종 목표: 토양오염 현황 대시보드 + 오염복원 토지이용 구상을 하나의 결정 흐름으로 묶는다.
-결정자: 국가습지복원사업 이후 장기 관리계획 담당자 / 결정 단위: 관리 구역
+다섯 단계 이야기: ① 얼마나 오염됐나 → ② 유출수는 어디로 → ③ 어떻게 치유하나 → ④ 치유 후 무엇이 되나 → ⑤ 믿을 수 있나
+결정자: 국가습지복원사업 이후 장기 관리계획 담당자 / 수치는 모형·원자료에서만 나오며 LLM이 만들지 않는다.
 """
 import contextlib
 import io
 import math
+from pathlib import Path
 
-import altair as alt
+import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
+from streamlit_option_menu import option_menu
 
+from lib import buildings as bld
+from lib import field, hydro, maps, raster, remediation as rem, scene3d, ui
 from lib.connectors import OPEN_METEO_CREDIT, connector_status, open_meteo_annual_radiation, openalex_search
-from lib.db import claim_board, load_plans, load_tables
+from lib.db import claim_board, load_tables
 from lib.mcda import CRITERIA, PRESETS, alternatives_for_zone, rank_stability, topsis
-from lib.site3d import DEPTH_SCALE, basemaps, core_blocks, credit_html, deck as site_deck, load_site, zone_slabs
+from lib.site3d import basemaps, credit_html
 from verify import gate
 
-START_YEAR = 2027      # 재자연화 착수 가정 연도 (목업)
-OPEN_LIMIT = 0.25      # 치유 후 위해도가 이 값 이상이면 일반 개방 제한 (목업 규칙)
-
-st.set_page_config(page_title="장항 재자연화 DSS", layout="wide")
-
-
-@st.cache_data(ttl=300)
-def load():
-    return (*load_tables(), *load_plans())
+st.set_page_config(page_title="장항 재자연화 DSS", layout="wide", page_icon="🌿")
+st.markdown(ui.CSS, unsafe_allow_html=True)
+ui.setup_plotly()
+CELL_M = 10
 
 
-zones, alts, standards, backend, scenarios, landuse = load()
-cores, refs = load_site()
-Z = zones.set_index("zone_id")
-SUBS = list(standards["substance"])
+# ---------------- 데이터·모형 ----------------
+# 데이터 파일이 바뀌면 캐시가 새로 계산되도록 수정 시각을 캐시 키에 넣는다
+DATA_VER = tuple(sorted((f.name, f.stat().st_mtime) for f in (Path(__file__).parent / "data").iterdir()))
+
+
+@st.cache_resource
+def _seen_version():
+    return {"ver": None}
+
+
+if _seen_version()["ver"] != DATA_VER:
+    st.cache_data.clear()
+    _seen_version()["ver"] = DATA_VER
+
+
+@st.cache_data
+def base(ver):
+    zones, alts, standards, backend = load_tables()
+    lats, lons, elev = field.load_grid()
+    return zones, alts, standards, backend, lats, lons, elev, field.load_samples(), rem.load_params()
+
+
+zones, alts, standards, backend, lats, lons, elev, samples, params = base(DATA_VER)
+land = elev > hydro.SEA_M
 STD = dict(zip(standards["substance"], standards["region1_mgkg"]))
-LU = landuse.set_index("land_use")
-
-
-# ---------- 계산 ----------
-@st.cache_data
-def zone_results(wkey: tuple) -> pd.DataFrame:
-    w = dict(wkey)
-    rows = []
-    for zid, z in Z.iterrows():
-        ranked = topsis(alternatives_for_zone(alts, z), w)
-        b = ranked.iloc[0]
-        after = z["residual_risk"] * (1 - b["risk_reduction"])
-        phase = 1 if after < 0.15 else 2 if after < OPEN_LIMIT else 3
-        start = START_YEAR + (phase - 1) * 2
-        ratios = {s: z[f"{s}_max"] / STD[s] for s in SUBS}
-        rows.append({"zone_id": zid, "이름": z["name"], "1순위 공법": f"{b['alt_id']}. {b['name']}", "alt_id": b["alt_id"],
-                     "TOPSIS": b["score"], "치유 전 위해도": z["residual_risk"], "치유 후 위해도": after,
-                     "단계": phase, "시작": start, "완료": start + int(b["duration_yr"]),
-                     "최대 배수": round(max(ratios.values()), 1),
-                     "최대 배수 물질": max(ratios, key=ratios.get)})
-    return pd.DataFrame(rows).set_index("zone_id")
+CELL_HA = field.cell_area_ha(lats)
+LAND_HA = float(land.sum() * CELL_HA)
 
 
 @st.cache_data
-def stability(zone_id: str, wkey: tuple) -> pd.Series:
-    return rank_stability(alternatives_for_zone(alts, Z.loc[zone_id]), dict(wkey))
+def kriged(sub: str, ver=DATA_VER):
+    return field.surfaces(field.krige(samples, sub, lats, lons, land), STD[sub])
 
 
-def scenario_table(res: pd.DataFrame) -> pd.DataFrame:
-    df = scenarios.merge(zones[["zone_id", "area_ha"]], on="zone_id").merge(landuse, on="land_use")
-    df["after"] = df["zone_id"].map(res["치유 후 위해도"])
-    df["개방 가능"] = (df["public_access"] == "yes") & (df["after"] < OPEN_LIMIT)
-    out = []
-    for (sid, name), g in df.groupby(["scenario_id", "scenario"]):
-        a = g["area_ha"].sum()
-        out.append({"scenario_id": sid, "시나리오": name,
-                    "탄소저장(tC)": round((g["area_ha"] * g["carbon_tc_per_ha"]).sum()),
-                    "서식지 질(0~1)": round((g["area_ha"] * g["habitat_0to1"]).sum() / a, 2),
-                    "유출 저감(%)": round((g["area_ha"] * g["runoff_reduction_pct"]).sum() / a, 1),
-                    "유지관리 부담(1~5)": round((g["area_ha"] * g["maintenance_1to5"]).sum() / a, 1),
-                    "개방 가능 면적(ha)": round(g.loc[g["개방 가능"], "area_ha"].sum(), 1)})
-    return pd.DataFrame(out)
+@st.cache_data
+def combined(ver=DATA_VER):
+    s = [kriged(x) for x in field.SUBS]
+    return {k: np.fmax.reduce([x[k] for x in s]) for k in ("ratio", "p_exceed", "unc_factor", "conc")}
 
 
-# ---------- 지도 ----------
-def rect(lat, lon, half_m):
-    dlat = half_m / 111320
-    dlon = half_m / (111320 * math.cos(math.radians(lat)))
-    return [[lon - dlon, lat - dlat], [lon + dlon, lat - dlat], [lon + dlon, lat + dlat], [lon - dlon, lat + dlat]]
+@st.cache_data
+def heat(sub_key: str, kind: str, method: str = "", year: int = 0, expo: bool = True, ver=DATA_VER):
+    surf = combined() if sub_key == "종합" else kriged(sub_key)
+    if kind == "after":
+        total, ex = rem.apply(surf["ratio"], method, year, params)
+        return raster.image_url(ex if expo else total, "ratio")
+    v = {"ratio": surf["ratio"], "prob": surf["p_exceed"], "unc": surf["unc_factor"]}[kind]
+    return raster.image_url(v, kind)
 
 
-def hex_rgb(h, a=170):
-    h = h.lstrip("#")
-    return [int(h[i:i + 2], 16) for i in (0, 2, 4)] + [a]
+@st.cache_data
+def validation(sub: str, ver=DATA_VER):
+    return field.loocv(samples, sub, lats[0], lons[0])
 
 
-def ratio_color(r):
-    if r <= 1:
-        return [46, 125, 50, 170]
-    t = min(math.log10(r) / math.log10(30), 1)       # 1배 노랑 → 30배 이상 빨강
-    return [int(249 - 51 * t), int(168 - 128 * t), int(37 + 3 * t), 190]
+@st.cache_resource
+def drainage():
+    filled = hydro.fill(elev)
+    d = hydro.flow_dir(filled, CELL_M)
+    return d, hydro.accumulation(filled, d)
 
 
-def zone_map(colors: dict, tip: dict, selected: str, height=330):
-    df = zones[["zone_id", "name", "lat", "lon", "half_m"]].copy()
-    df["polygon"] = [rect(r.lat, r.lon, r.half_m) for r in df.itertuples()]
-    df["fill"] = df["zone_id"].map(colors)
-    df["tip"] = df["zone_id"].map(tip)
-    cols = ["zone_id", "name", "polygon", "fill", "tip"]
-    st.pydeck_chart(pdk.Deck(
-        layers=[pdk.Layer("PolygonLayer", df[cols], get_polygon="polygon", get_fill_color="fill",
-                          stroked=False, pickable=True),
-                pdk.Layer("PolygonLayer", df.loc[df["zone_id"] == selected, cols], get_polygon="polygon",
-                          filled=False, stroked=True, get_line_color=[20, 20, 20], line_width_min_pixels=4)],
-        initial_view_state=pdk.ViewState(latitude=36.0110, longitude=126.6700, zoom=13.8),
-        tooltip={"text": "{zone_id} {name}\n{tip}"},
-        map_provider="carto", map_style=pdk.map_styles.CARTO_LIGHT,
-    ), height=height)
+@st.cache_data(ttl=86400)
+def irradiance(schema: str = "annual+monthly"):     # 반환 형식이 바뀌면 이 문자열을 바꿔 캐시를 새로 만든다
+    try:
+        return open_meteo_annual_radiation()
+    except Exception:
+        return None
 
 
-# ---------- 사이드바: 결정 입력 ----------
-def apply_preset():
-    for c, v in PRESETS[st.session_state.preset].items():
-        st.session_state[f"w_{c}"] = v
+def ground(lat, lon):
+    return float(elev[int(np.argmin(abs(lats - lat))), int(np.argmin(abs(lons - lon)))])
 
 
-if "w_residual_risk" not in st.session_state:
-    for c, v in PRESETS["전문가 기본값"].items():
-        st.session_state[f"w_{c}"] = v
+def param_txt(pid):
+    r = params.loc[pid]
+    return f"{r['label']} {r['value']:g} {r['unit']} ({'출처 확인' if r['status'] == 'sourced' else '가정'})"
 
-# 3D 뷰에서 구역이나 코어를 클릭하면 대시보드 전체의 선택 구역을 그 구역으로 바꾼다 (새 클릭일 때만)
-picked = (st.session_state.get("site3d") or {}).get("selection", {}).get("objects", {})
-picked_obj = next((objs[0] for lid, objs in picked.items() if lid in ("zones", "cores") and objs), None)
-if picked_obj and picked_obj.get("zone_id") in Z.index and st.session_state.get("_last_pick") != picked_obj.get("label"):
-    st.session_state["zone_sel"] = picked_obj["zone_id"]
-    st.session_state["_last_pick"] = picked_obj.get("label")
 
-st.sidebar.header("결정 입력")
-zone_id = st.sidebar.selectbox("관리 구역", list(Z.index), key="zone_sel",
-                               format_func=lambda z: f"{z} · {Z.loc[z, 'name']}")
-scen_id = st.sidebar.selectbox("토지이용 시나리오", sorted(scenarios["scenario_id"].unique()),
-                               format_func=lambda s: f"{s} · {scenarios.loc[scenarios.scenario_id == s, 'scenario'].iloc[0]}")
-st.sidebar.subheader("평가축 가중치")
-st.sidebar.selectbox("관점 프리셋", list(PRESETS), key="preset", on_change=apply_preset,
-                     help="주민·재정·탄소중립 관점은 팀이 정한 예시값이며 설문 결과가 아닙니다.")
-weights = {c: st.sidebar.slider(label, 0, 50, step=5, key=f"w_{c}") for c, label, _ in CRITERIA}
-st.sidebar.caption(f"합계 {sum(weights.values())} (계산 시 100으로 정규화)")
-wkey = tuple(sorted(weights.items()))
+def pick_layer(values, extra, label_fn, stride=3):
+    """클릭·툴팁용 투명 격자 (보이지 않지만 선택된다)."""
+    df = field.cells(lats, lons, values, lambda v: [0, 0, 0, 1], extra=extra, stride=stride)
+    df["label"] = [label_fn(r) for r in df.itertuples()]
+    return pdk.Layer("GridCellLayer", id="cells", data=df, get_position="pos", cell_size=CELL_M * stride,
+                     get_fill_color="fill", pickable=True, extruded=False)
 
-res = zone_results(wkey)
-r = res.loc[zone_id]
-z = Z.loc[zone_id]
-stab = stability(zone_id, wkey)
-plan = scenarios[scenarios.scenario_id == scen_id].set_index("zone_id")
-use = plan.loc[zone_id, "land_use"]
-scen_name = plan["scenario"].iloc[0]
-can_open = LU.loc[use, "public_access"] == "yes" and r["치유 후 위해도"] < OPEN_LIMIT
-board = claim_board()
 
-# ---------- 헤더 ----------
-st.title("장항제련소 재자연화 로드맵 DSS")
-st.caption("결정자: 국가습지복원사업 이후 장기 관리계획 담당자(기관 확인 필요) · "
-           "결정: 관리 구역별로 ① 어디를 더 측정하고 ② 어떻게 치유하며 ③ 무엇으로 재자연화할지")
-st.warning("구역 위치·농도·위해도·공법 점수·토지이용 계수는 **목업 데이터**입니다. "
-           "우려기준만 문헌값이며, 검증 상태는 '검증·데이터' 탭에 있습니다.", icon="⚠️")
-
-n_exceed = int((res["최대 배수"] > 1).sum())
-n_real = int((board["적대적"] != "MOCK").sum())
-n_conf = int((board["적대적"] == "CONFIRMED").sum())
-k1, k2, k3, k4 = st.columns(4)
-k1.metric("우려기준 초과 구역", f"{n_exceed} / {len(res)}", help="구역 최고농도가 1지역 우려기준을 넘는 구역 수 (목업 농도)")
-k2.metric("1단계 재자연화 가능", f"{int((res['단계'] == 1).sum())}개 구역", help="현재 가중치의 1순위 공법 적용 후 위해도 0.15 미만")
-k3.metric(f"{zone_id} 1순위 공법 안정성", f"{stab.iloc[0]:.0%}", help="가중치를 각각 ±20% 흔든 500회 중 같은 공법이 1순위인 비율")
-k4.metric("1차 출처로 확인된 수치", f"{n_conf} / {n_real}", help="적대적 검증에서 CONFIRMED 받은 실제 수치 / 목업이 아닌 전체 수치")
-
-t0, t3d, t1, t2, t3, t4 = st.tabs(["결정 요약", "3D 현장 뷰", "① 오염 현황·모니터링", "② 치유 공법",
-                                   "③ 토지이용 구상", "검증·데이터"])
-
-# ---------- 3D 현장 뷰 ----------
-with t3d:
-    st.subheader("3D 현장 뷰 — 실제 지형·위성영상 위의 구역과 시료 코어")
+# ---------------- 사이드바 ----------------
+with st.sidebar:
+    st.markdown("### 🌿 장항 재자연화 DSS")
+    st.caption("옛 장항제련소 일대 · 충남 서천군")
+    sub_pick = st.selectbox("중금속", ["종합"] + field.SUBS,
+                            format_func=lambda s: "종합 (가장 심한 물질 기준)" if s == "종합" else s)
+    method = st.selectbox("치유 공법", list(rem.METHODS), index=2, format_func=lambda m: f"{m}. {rem.METHODS[m]}")
     bms = basemaps()
-    c1, c2, c3, c4 = st.columns(4)
-    bm = c1.selectbox("배경", list(bms))
-    sub3 = c2.selectbox("물질", SUBS, key="sub3d")
-    zmode = c3.selectbox("구역 높이", ["우려기준 대비 배수", "치유 후 위해도", "구역 숨기기"])
-    exag = c4.slider("지형 과장(배)", 1, 5, 3)
-    show_cores = st.toggle("시료 코어 표시", value=True)
+    bm_name = st.selectbox("배경 영상", list(bms))
+    texture, bm_credit = bms[bm_name]
+    st.divider()
+    st.caption("시료 농도는 학습용 가상값입니다. 지형·위성영상·일사량·우려기준은 실제 자료입니다.")
 
-    ratio3 = (Z[f"{sub3}_max"] / STD[sub3]).round(1)
-    if zmode == "치유 후 위해도":
-        heights = {k: v * 300 for k, v in res["치유 후 위해도"].items()}
-        fills = {k: ratio_color(1 + v * 40) for k, v in res["치유 후 위해도"].items()}
-        labels = {k: f"{k} {Z.loc[k, 'name']} · 치유 후 위해도 {v:.2f} (목업)" for k, v in res["치유 후 위해도"].items()}
+surf = combined() if sub_pick == "종합" else kriged(sub_pick)
+ratio, p_ex, unc = surf["ratio"], surf["p_exceed"], surf["unc_factor"]
+exceed_ha = float(np.nansum(ratio > 1) * CELL_HA)
+uncertain_ha = float(np.nansum((p_ex > 0.2) & (p_ex < 0.8)) * CELL_HA)
+tl = rem.timeline(ratio, CELL_HA, params)
+yrs = rem.years_to_target(tl, "노출 기준 초과 면적(ha)")
+rad = irradiance()
+
+# ---------------- 머리 ----------------
+st.markdown(ui.hero(
+    "장항제련소 재자연화 의사결정 대시보드",
+    "땅이 얼마나 오염됐는지 보고, 공사 중 유출수의 길을 미리 그려 보고, 치유 공법별로 몇 년이 걸리는지 비교한 뒤, "
+    "깨끗해진 땅에 무엇을 지으면 어떤 이익이 있는지까지 한 흐름으로 판단합니다.",
+    [("실제 지형·위성영상", "real"), ("실제 일사량 (Open-Meteo)", "real"), ("우려기준: 법령 원문 확인", "real"),
+     ("시료 농도: 가상 (실제 조사 평균·최댓값에 보정)", "mock")]), unsafe_allow_html=True)
+st.markdown(ui.cards([
+    ("우려기준 초과 추정 면적", f"{exceed_ha:,.0f}", "ha", f"육지의 {exceed_ha / LAND_HA:.0%}"),
+    ("판별이 애매한 면적", f"{uncertain_ha:,.0f}", "ha", "초과 확률 20~80% · 추가 조사 대상"),
+    (f"{method} 공법 · 노출 위험 95% 해소", f"{yrs[method]}" if yrs[method] is not None else "20+", "년",
+     rem.METHODS[method]),
+    ("연간 일사량 (실측)", f"{rad['kwh_m2']:,.0f}" if rad else "—", "kWh/m²", "태양광 계산에 사용"),
+]), unsafe_allow_html=True)
+
+page = option_menu(None, ["얼마나 오염됐나", "유출수는 어디로", "어떻게 치유하나", "치유 후 무엇이 되나", "믿을 수 있나"],
+                   icons=["radioactive", "droplet-half", "recycle", "buildings", "shield-check"],
+                   orientation="horizontal", default_index=0, key="nav",
+                   styles={"container": {"padding": "4px", "background-color": "#0f1a2e", "border-radius": "14px",
+                                         "border": "1px solid rgba(148,163,184,.18)"},
+                           "icon": {"font-size": "15px"},
+                           "nav-link": {"font-size": "14px", "font-weight": "600", "color": "#cbd5e1",
+                                        "border-radius": "10px", "margin": "0 2px", "--hover-color": "#16233d"},
+                           "nav-link-selected": {"background": "linear-gradient(135deg,#14b8a6,#6366f1)",
+                                                 "color": "white"}})
+base_layers = [maps.terrain(texture, 0), raster.dim(lats, lons)]
+
+# ---------------- ① 오염 현황 ----------------
+if page == "얼마나 오염됐나":
+    st.markdown(ui.question("땅 전체가 어디서 얼마나 오염됐을까?",
+                            "시료 80곳의 값을 크리깅(가까운 시료일수록 더 믿는 통계적 보간)으로 이어, 시료가 없는 곳까지 "
+                            "땅 전체를 예측했습니다."), unsafe_allow_html=True)
+    a, b, c = st.columns([3, 1, 1])
+    kind = a.segmented_control("지도에 칠할 값", ["오염 정도", "기준을 넘을 확률", "예측 불확실성"], default="오염 정도") \
+        if hasattr(st, "segmented_control") else a.radio("지도에 칠할 값", ["오염 정도", "기준을 넘을 확률", "예측 불확실성"],
+                                                         horizontal=True)
+    view3d = b.toggle("3D 등고선 모형", value=False, help="기준 1·2·5·10배 이상 구역을 층층이 쌓아 올립니다.")
+    show_pts = c.toggle("시료 지점", value=True)
+    key = {"오염 정도": "ratio", "기준을 넘을 확률": "prob", "예측 불확실성": "unc"}[kind or "오염 정도"]
+
+    layers = list(base_layers)
+    if view3d:
+        layers.append(raster.terraces(lats, lons, ratio))
     else:
-        heights = {k: v * 12 for k, v in ratio3.items()}
-        fills = {k: ratio_color(v) for k, v in ratio3.items()}
-        labels = {k: f"{k} {Z.loc[k, 'name']} · {sub3} 최고 {Z.loc[k, f'{sub3}_max']:g} mg/kg, 기준 {v}배 (목업)"
-                  for k, v in ratio3.items()}
-    fills = {k: (v[:3] + [235] if k == zone_id else v[:3] + [120]) for k, v in fills.items()}
-    zdf = zone_slabs(zones, heights, exag, fills, labels)
-    cdf = core_blocks(cores, sub3, STD[sub3], exag, ratio_color)
-
-    event = st.pydeck_chart(site_deck(bms[bm][0], exag, zdf, cdf, refs, show_zones=zmode != "구역 숨기기",
-                                      show_cores=show_cores),
-                            on_select="rerun", selection_mode="single-object", key="site3d", height=560)
-    st.markdown(credit_html(bms[bm][1]), unsafe_allow_html=True)
-    st.caption(f"드래그: 이동 · 우클릭(또는 Ctrl) 드래그: 회전·기울기 · 휠: 확대 · 코어 기둥을 클릭하면 아래 단면과 사이드바 구역이 "
-               f"바뀝니다 (코어 표시를 끄면 구역 블록을 클릭). 코어 기둥은 깊이 1 m를 높이 {DEPTH_SCALE} m로 과장했고 표층이 맨 위입니다. "
-               f"지형·위성영상과 흰 선(송림산림욕장)·회색 기둥(전망산)만 실제이고, 구역·코어·농도는 목업입니다.")
-
-    objs = (event.selection.get("objects", {}) if event else {}) or {}
-    core_pick = (objs.get("cores") or [None])[0]
-    zone_cores = list(cores.loc[cores["zone_id"] == zone_id, "core_id"].unique())
-    if core_pick and core_pick["core_id"] in zone_cores and st.session_state.get("_last_core") != core_pick["label"]:
-        st.session_state["core_sel"] = core_pick["core_id"]
-        st.session_state["_last_core"] = core_pick["label"]
-    if st.session_state.get("core_sel") not in zone_cores:
-        st.session_state["core_sel"] = zone_cores[0]
-    core_id = st.selectbox(f"{zone_id} 시료 코어 (3D에서 기둥을 클릭해도 바뀜)", zone_cores, key="core_sel")
-    prof = cores[cores["core_id"] == core_id].copy()
-    st.markdown(f"**시료 코어 {core_id}** (목업)")
-    left, right = st.columns([3, 2])
-    long = prof.melt(id_vars=["depth_top_m", "depth_bottom_m"], value_vars=[f"{s}_mgkg" for s in SUBS],
-                     var_name="물질", value_name="농도")
-    long["물질"] = long["물질"].str.replace("_mgkg", "")
-    long["기준 대비 배수"] = [v / STD[s] for s, v in zip(long["물질"], long["농도"])]
-    long["깊이(m)"] = (long["depth_top_m"] + long["depth_bottom_m"]) / 2
+        layers.append(raster.bitmap(heat(sub_pick, key), lats, lons))
+        if key == "ratio":
+            layers += raster.glow_contours(lats, lons, ratio)
+    layers.append(pick_layer(ratio, {"ratio": ratio, "p": p_ex, "u": unc},
+                             lambda r: f"기준 대비 {r.ratio:.1f}배 · 초과 확률 {r.p:.0%} · 불확실성 ×/÷{r.u:.2f}"))
+    if show_pts:
+        s = samples.copy()
+        k = "As" if sub_pick == "종합" else sub_pick
+        s["label"] = [f"시료 {p} · {k} {v:g} mg/kg (가상)" for p, v in zip(s["point_id"], s[f"{k}_mgkg"])]
+        layers.append(pdk.Layer("ScatterplotLayer", id="samples", data=s, get_position=["lon", "lat"], get_radius=7,
+                                radius_min_pixels=3, get_fill_color=[248, 250, 252, 230], get_line_color=[2, 6, 23],
+                                stroked=True, line_width_min_pixels=1, pickable=True))
+    layers += maps.landmarks()
+    left, right = st.columns([4, 1.25])
     with left:
-        base = alt.Chart(long).encode(
-            x=alt.X("기준 대비 배수:Q", scale=alt.Scale(type="log"), title="1지역 우려기준 대비 배수 (로그)"),
-            y=alt.Y("깊이(m):Q", scale=alt.Scale(reverse=True, domain=[0, 2])),
-            color=alt.Color("물질:N"), tooltip=["물질", "농도", alt.Tooltip("기준 대비 배수:Q", format=".1f"), "깊이(m)"])
-        rule = alt.Chart(pd.DataFrame({"x": [1]})).mark_rule(color="#c62828", strokeDash=[4, 3]).encode(x="x:Q")
-        st.altair_chart((base.mark_line(point=True) + rule).properties(height=230), use_container_width=True)
-        st.caption("빨간 점선 = 우려기준(1배). 오른쪽일수록 초과가 큽니다.")
+        st.pydeck_chart(maps.deck(layers, maps.VIEW_3D if view3d else maps.VIEW_2D), height=600)
+        st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
     with right:
-        tbl = prof[["depth_top_m", "depth_bottom_m"] + [f"{s}_mgkg" for s in SUBS]].copy()
-        tbl.insert(0, "깊이", [f"{t:g}–{b:g} m" for t, b in zip(tbl.pop("depth_top_m"), tbl.pop("depth_bottom_m"))])
-        tbl.columns = ["깊이"] + [f"{s} (mg/kg)" for s in SUBS]
-        st.dataframe(tbl, hide_index=True, use_container_width=True)
-        exceed = [s for s in SUBS if (prof[f"{s}_mgkg"] > STD[s]).any()]
-        deepest = {s: prof.loc[prof[f"{s}_mgkg"] > STD[s], "depth_bottom_m"].max() for s in exceed}
-        st.markdown("초과 물질: " + (", ".join(f"**{s}** ({deepest[s]:g} m까지)" for s in exceed) if exceed else "없음"))
+        if key == "ratio" or view3d:
+            st.markdown(ui.legend(raster.gradient_css("ratio"), ["0.3", "1배", "2", "5", "10", "20배"],
+                                  "우려기준 대비 배수"), unsafe_allow_html=True)
+        elif key == "prob":
+            st.markdown(ui.legend(raster.gradient_css("prob"), ["0%", "50%", "100%"], "기준을 넘을 확률"),
+                        unsafe_allow_html=True)
+        else:
+            st.markdown(ui.legend(raster.gradient_css("unc"), ["믿을 만함", "", "불확실"], "예측 불확실성 (×/÷)"),
+                        unsafe_allow_html=True)
+        st.markdown("<br>", unsafe_allow_html=True)
+        bands = [(0, 1, "기준 이하"), (1, 2, "1~2배"), (2, 5, "2~5배"), (5, 10, "5~10배"), (10, 1e9, "10배 초과")]
+        areas = [float(np.nansum((ratio > lo) & (ratio <= hi)) * CELL_HA) for lo, hi, _ in bands]
+        fig = go.Figure(go.Bar(x=areas, y=[n for _, _, n in bands], orientation="h",
+                               marker_color=[f"rgb{tuple(raster.color_of('ratio', max(lo, .5) * 1.05 + .01))}"
+                                             for lo, _, _ in bands],
+                               text=[f"{x:,.0f} ha" for x in areas], textposition="outside"))
+        fig.update_layout(height=250, title=dict(text="오염 단계별 면적", font=dict(size=14)),
+                          yaxis=dict(autorange="reversed"), xaxis=dict(visible=False))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
-# ---------- 결정 요약 ----------
-with t0:
+    st.markdown('<div class="q" style="font-size:1.05rem">판별이 애매한 곳 → 다음 조사 추천</div>', unsafe_allow_html=True)
+    cand = pd.DataFrame([{"i": i, "j": j, "p": p_ex[i, j], "u": unc[i, j]}
+                         for i in range(0, len(lats), 4) for j in range(0, len(lons), 4) if land[i, j]])
+    cand["score"] = cand["u"] * (1 - (cand["p"] - .5).abs() * 2)
+    picks = []
+    for r in cand.sort_values("score", ascending=False).itertuples():
+        if all(math.hypot(r.i - q.i, r.j - q.j) * CELL_M > 250 for q in picks):
+            picks.append(r)
+        if len(picks) == 3:
+            break
+    cols = st.columns(3)
+    for n, (col, q) in enumerate(zip(cols, picks)):
+        col.markdown(f'<div class="card"><div class="k">조사 추천 {n + 1}</div>'
+                     f'<div class="v">{q.p:.0%}<span class="u">초과 확률</span></div>'
+                     f'<div class="s">{lats[q.i]:.5f}, {lons[q.j]:.5f} · 불확실성 ×/÷{q.u:.2f}</div></div>',
+                     unsafe_allow_html=True)
+    st.caption("초과 확률이 50%에 가깝고 불확실성이 큰 곳을 250 m 이상 떨어뜨려 골랐습니다. 여기를 재면 애매한 면적이 가장 많이 줄어듭니다.")
+
+# ---------------- ② 유출수 ----------------
+elif page == "유출수는 어디로":
+    st.markdown(ui.question("공사 중 이 지점에서 물이 새어 나오면 어디로 흘러갈까?",
+                            "지도를 클릭하면 실제 지형을 따라 가장 가파른 아래쪽으로 물길을 이어, 어떤 오염 토양을 쓸고 "
+                            "어디에 닿는지 보여줍니다. 하늘색 선은 평소 빗물이 모이는 물길입니다."), unsafe_allow_html=True)
+    d8, acc = drainage()
+    sel = (st.session_state.get("runoff_map") or {}).get("selection", {}).get("objects", {})
+    picked = (sel.get("cells") or [None])[0]
+    if picked:
+        si, sj = int(picked["i"]), int(picked["j"])
+    else:
+        clat, clon = bld.FACILITIES["eco"]["center"]
+        si, sj = int(np.argmin(abs(lats - clat))), int(np.argmin(abs(lons - clon)))
+    rep = hydro.path_report(hydro.trace(si, sj, d8, elev), lats, lons, elev, ratio, CELL_M)
+
+    streams = [{"pos": [float(lons[j]), float(lats[i])]} for i in range(0, len(lats), 2) for j in range(0, len(lons), 2)
+               if land[i, j] and acc[i, j] > 300]
+    flow = rep["coords"]
+    layers = list(base_layers) + [
+        raster.bitmap(heat(sub_pick, "ratio"), lats, lons),
+        pdk.Layer("ScatterplotLayer", id="streams", data=streams, get_position="pos", get_radius=6,
+                  radius_min_pixels=1, get_fill_color=[125, 211, 252, 150]),
+        pick_layer(ratio, {"ratio": ratio}, lambda r: f"여기서 유출 시작 · 기준 대비 {r.ratio:.1f}배"),
+        pdk.Layer("PathLayer", id="runoff-glow", data=[{"path": flow}], get_path="path", get_color=[34, 211, 238, 70],
+                  width_min_pixels=16, cap_rounded=True, joint_rounded=True),
+        pdk.Layer("PathLayer", id="runoff", data=[{"path": flow, "label": "예상 유출 경로"}], get_path="path",
+                  get_color=[165, 243, 252, 255], width_min_pixels=4, cap_rounded=True, joint_rounded=True,
+                  pickable=True),
+        pdk.Layer("ScatterplotLayer", id="ends",
+                  data=[{"pos": flow[0], "c": [250, 204, 21], "label": "유출 시작"},
+                        {"pos": rep["end_lonlat"], "c": [34, 211, 238], "label": f"도착: {rep['end']}"}],
+                  get_position="pos", get_fill_color="c", get_radius=14, radius_min_pixels=7, stroked=True,
+                  get_line_color=[2, 6, 23], line_width_min_pixels=2, pickable=True)] + maps.landmarks()
+    left, right = st.columns([4, 1.25])
+    with left:
+        st.pydeck_chart(maps.deck(layers, maps.VIEW_2D), on_select="rerun", selection_mode="single-object",
+                        key="runoff_map", height=560)
+        st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
+        st.caption("출발점: " + ("클릭한 지점" if picked else "에코센터 공사 예정지 (기본값) — 지도를 클릭해 바꾸세요"))
+    with right:
+        st.markdown(ui.cards([("흐르는 거리", f"{rep['length_m']:,.0f}", "m", ""),
+                              ("내려가는 높이", f"{rep['drop_m']:.1f}", "m", "")], cols=1),
+                    unsafe_allow_html=True)
+        st.markdown(ui.cards([("오염 토양을 지나는 길이", f"{rep['exceed_m']:,.0f}", "m", "기준 초과 구간"),
+                              ("도착 지점", rep["end"].split("(")[0], "", rep["end"])], cols=1),
+                    unsafe_allow_html=True)
+
+    prof = pd.DataFrame(rep["profile"])
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=prof["거리(m)"], y=prof["표고(m)"], fill="tozeroy", mode="lines", line_shape="spline",
+                             line=dict(color="#94a3b8", width=2), fillcolor="rgba(148,163,184,.15)", name="지형",
+                             hovertemplate="%{x:.0f} m 지점 · 높이 %{y:.1f} m<extra></extra>"))
+    rr = prof["기준 대비 배수"].fillna(0)
+    fig.add_trace(go.Scatter(x=prof["거리(m)"], y=prof["표고(m)"], mode="markers", name="지나는 토양",
+                             marker=dict(size=8, color=[f"rgb{tuple(raster.color_of('ratio', max(v, .3)))}" for v in rr],
+                                         line=dict(width=0)),
+                             customdata=rr, hovertemplate="기준 대비 %{customdata:.1f}배<extra></extra>"))
+    fig.update_layout(height=240, title=dict(text="물길 단면 — 점 색은 지나는 토양의 오염 정도", font=dict(size=14)),
+                      xaxis_title="출발점에서 거리 (m)", yaxis_title="높이 (m)", showlegend=False)
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+    first_exceed = next((p["거리(m)"] for p in rep["profile"] if p["기준 대비 배수"] and p["기준 대비 배수"] > 1), None)
+    tips = ["출발점 바로 아래 <b>20 m 안</b>에 침사 울타리(실트펜스)를 둘러 흙탕물이 물길로 들어가는 것을 먼저 막습니다."]
+    if first_exceed == 0:
+        tips.append("<b>출발점부터</b> 기준 초과 토양입니다. 굴착토는 덮개를 씌워 따로 쌓고, 비 오기 전 둘레에 흙막이를 둡니다.")
+    elif first_exceed is not None:
+        tips.append(f"출발 후 <b>{first_exceed:,.0f} m 지점부터</b> 기준 초과 토양을 지납니다. 그 전에 임시 배수로로 물길을 돌립니다.")
+    if rep["end"].startswith("바다"):
+        tips.append("최종 도착이 <b>바다</b>입니다. 해안 직전 저지대에 임시 침전지를 두고 유출수의 탁도·중금속을 정기적으로 잽니다.")
+    else:
+        tips.append(f"물이 <b>{rep['end']}</b>에 이릅니다. 그곳의 고인 물과 퇴적토를 공사 전후로 비교 측정합니다.")
+    st.markdown("**대비 방안 (경로 계산 결과로 자동 작성)**")
+    st.markdown("".join(f'<div class="tip">{t}</div>' for t in tips), unsafe_allow_html=True)
+    st.caption("지형 원자료는 약 30 m 해상도(SRTM 기반)라 도랑·배수관은 반영되지 않습니다. 유출수에 녹아 나오는 중금속 양은 "
+               "토양–물 분배계수가 필요해, 여기서는 지나는 토양의 오염 정도로만 표시합니다.")
+
+# ---------------- ③ 치유 ----------------
+elif page == "어떻게 치유하나":
+    st.markdown(ui.question("어떤 공법으로 치유하면 몇 년 뒤 얼마나 깨끗해질까?",
+                            f"<b>{method}. {rem.METHODS[method]}</b> — {rem.HOW[method]}"), unsafe_allow_html=True)
+    ratio_mean = float(np.nanmean(np.where(ratio > 1, ratio, np.nan)))
+    st.markdown(f'<div class="q" style="font-size:1.05rem">현장에서는 이렇게 진행돼요 — 3D 과정 시뮬레이션</div>'
+                f'<div class="lead">기준을 넘는 땅의 평균 오염도(기준 대비 {ratio_mean:.1f}배)인 흙 한 덩어리에 공법을 적용했을 때, '
+                f'해마다 무엇을 하고 흙이 어떻게 바뀌는지 보여줍니다. ▶ 재생을 누르거나 연도 막대를 움직여 보세요. '
+                f'사이드바에서 공법을 바꾸면 장면이 바뀝니다.</div>', unsafe_allow_html=True)
+    scene3d.remediation_scene(method, ratio_mean, params)
+    st.markdown('<div class="q" style="font-size:1.05rem">땅 전체로 보면</div>', unsafe_allow_html=True)
+    a, b = st.columns([3, 1.4])
+    year = a.slider("치유 시작 후 몇 년?", 0, 20, 5)
+    what = b.radio("무엇을 볼까", ["노출 (사람·생물이 닿는 정도)", "흙 속 총량"], horizontal=True)
+    expo = what.startswith("노출")
+    col = "노출 기준 초과 면적(ha)" if expo else "총농도 기준 초과 면적(ha)"
+    now = tl[(tl["id"] == method) & (tl["연도"] == year)][col].iloc[0]
+    start = tl[(tl["id"] == method) & (tl["연도"] == 0)][col].iloc[0]
     left, right = st.columns([3, 2])
     with left:
-        st.subheader(f"{zone_id} {z['name']}")
-        st.markdown(
-            f"현재 가중치에서는 **{r['1순위 공법']}**로 치유한 뒤, "
-            f"**{r['단계']}단계** ({r['시작']}–{r['완료']}년)에 **{use}** ({scen_name})로 재자연화하는 안이 가장 적합합니다.")
-        c1, c2, c3 = st.columns(3)
-        c1.metric("최고 우려기준 대비", f"{r['최대 배수']}배", r["최대 배수 물질"], delta_color="off")
-        c2.metric("위해도 (치유 전→후)", f"{r['치유 후 위해도']:.3f}", f"{r['치유 후 위해도'] - r['치유 전 위해도']:+.3f}",
-                  delta_color="inverse")
-        c3.metric("일반 개방", "가능" if can_open else "제한",
-                  "위해도·용도 기준 충족" if can_open else ("용도상 비개방" if LU.loc[use, "public_access"] != "yes"
-                                                    else f"치유 후 위해도 {OPEN_LIMIT} 이상"), delta_color="off")
-        st.markdown("**판단을 흔들 수 있는 것**")
-        st.markdown(
-            f"- 가중치 ±20% 변화에서 1순위 유지 비율 **{stab.iloc[0]:.0%}**. "
-            + ("순위가 안정적입니다." if stab.iloc[0] >= 0.8 else "가중치 합의가 결과를 바꿀 수 있습니다.")
-            + f"\n- 이 구역 시료 **{int(z['n_samples'])}개**, 불확실성 **{z['uncertainty']:.2f}**. "
-            + ("추가 조사 전 확정을 미루는 편이 안전합니다." if z["uncertainty"] >= 0.6 else "")
-            + f"\n- 실제 수치 {n_real}건 중 1차 출처 확인 {n_conf}건. 판정별: "
-            + ", ".join(f"{k} {v}건" for k, v in board.loc[board["적대적"] != "MOCK", "적대적"].value_counts().items())
-            + ". 나머지 값은 목업입니다.")
+        st.pydeck_chart(maps.deck(list(base_layers) + [raster.bitmap(heat(sub_pick, "after", method, year, expo),
+                                                                     lats, lons)] + maps.landmarks(), maps.VIEW_2D),
+                        height=470)
+        st.markdown(ui.legend(raster.gradient_css("ratio"), ["0.3", "1배", "2", "5", "10", "20배"],
+                              f"{year}년 뒤 우려기준 대비 배수"), unsafe_allow_html=True)
     with right:
-        st.markdown("**공법별 1순위 비율** (가중치 ±20%, 500회)")
-        sdf = stab.rename_axis("대안").reset_index()
-        sdf["이름"] = sdf["대안"].map(dict(zip(alts["alt_id"], alts["name"])))
-        st.altair_chart(alt.Chart(sdf).mark_bar().encode(
-            x=alt.X("1순위 비율:Q", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
-            y=alt.Y("이름:N", sort="-x", title=None),
-            color=alt.condition(alt.datum["대안"] == stab.index[0], alt.value("#2e7d32"), alt.value("#9e9e9e")),
-            tooltip=["대안", "이름", alt.Tooltip("1순위 비율:Q", format=".0%")]).properties(height=180),
+        st.markdown(ui.cards([(f"{year}년 뒤 기준 초과 면적", f"{now:,.0f}", "ha", f"시작 대비 {now - start:+,.0f} ha")], cols=1), unsafe_allow_html=True)
+        fig = go.Figure()
+        for (mid, name), color in zip(rem.METHODS.items(), ui.SERIES):
+            g = tl[tl["id"] == mid]
+            fig.add_trace(go.Scatter(x=g["연도"], y=g[col], mode="lines", line_shape="spline", name=f"{mid}. {name}",
+                                     line=dict(color=color, width=4 if mid == method else 2,
+                                               dash="solid" if mid == method else "dot"),
+                                     opacity=1 if mid == method else .65))
+        fig.add_vline(x=year, line=dict(color="#64748b", dash="dash"))
+        fig.update_layout(height=360, title=dict(text="공법별 기준 초과 면적 변화", font=dict(size=14)),
+                          xaxis_title="치유 시작 후 연수", yaxis_title="ha", legend=dict(y=-0.35))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    tot = rem.years_to_target(tl, "총농도 기준 초과 면적(ha)")
+    st.markdown(ui.cards([(f"{m}. {rem.METHODS[m]}", f"{yrs[m]}" if yrs[m] is not None else "20+", "년",
+                           "노출 95% 해소 · 총량 " + (f"{tot[m]}년" if tot[m] is not None else "그대로 또는 20년+"))
+                          for m in rem.METHODS], cols=5), unsafe_allow_html=True)
+    used = {"A": ["MGMT_R"], "B": ["STAB_R"], "C": ["PHYTO_K"], "D": ["WASH_EFF", "WASH_START"], "E": ["COVER_R"]}[method]
+    st.caption("이 시뮬레이션의 계수: " + " · ".join(param_txt(p) for p in used) +
+               ". '가정'은 문헌·통계로 아직 확인하지 않은 값입니다.")
+    with st.expander("구역별 우선순위 비교 (다기준 평가, 전문가용)"):
+        Z = zones.set_index("zone_id")
+        zsel = st.selectbox("구역", list(Z.index), format_func=lambda z: f"{z} · {Z.loc[z, 'name']}")
+        preset = st.selectbox("관점", list(PRESETS))
+        w = {c: st.slider(label, 0, 50, PRESETS[preset][c], 5, key=f"w_{preset}_{c}") for c, label, _ in CRITERIA}
+        ranked = topsis(alternatives_for_zone(alts, Z.loc[zsel]), w)
+        stab = rank_stability(alternatives_for_zone(alts, Z.loc[zsel]), w, n=300)
+        ranked["1순위 비율(가중치 ±20%)"] = ranked["alt_id"].map(stab).fillna(0).map("{:.0%}".format)
+        st.dataframe(ranked[["rank", "alt_id", "name", "score", "1순위 비율(가중치 ±20%)"]].rename(
+            columns={"rank": "순위", "alt_id": "공법", "name": "이름", "score": "점수"}), hide_index=True,
             use_container_width=True)
-    st.markdown("**전체 구역 로드맵**")
-    st.dataframe(res.reset_index()[["zone_id", "이름", "최대 배수", "1순위 공법", "치유 후 위해도", "단계", "시작", "완료"]]
-                 .assign(용도=lambda d: d["zone_id"].map(plan["land_use"]),
-                         **{"치유 후 위해도": lambda d: d["치유 후 위해도"].round(2)})
-                 .rename(columns={"zone_id": "구역"}), hide_index=True, use_container_width=True)
+        st.caption("공법별 평가 점수는 목업입니다.")
 
-# ---------- ① 오염 현황 ----------
-with t1:
-    st.subheader("토양오염 현황")
-    sub = st.radio("물질", SUBS + ["최대값"], horizontal=True)
-    if sub == "최대값":
-        ratio = res["최대 배수"]
+# ---------------- ④ 치유 후 ----------------
+elif page == "치유 후 무엇이 되나":
+    st.markdown(ui.question("치유한 땅에 무엇을 지으면, 어떤 에너지 이익과 방문객을 얻을까?",
+                            "실제 지형 위에 시설 개념 매스를 세우고, 실측 일사량으로 태양광 발전량을 계산했습니다."),
+                unsafe_allow_html=True)
+    plans = {"생태 교육형": ["eco"], "산업유산형": ["heritage", "eco"], "에너지 자립형": ["eco", "biorefinery", "canopy"],
+             "전부 보기": list(bld.FACILITIES)}
+    a, b = st.columns([3, 2])
+    pick = a.radio("구상안", list(plans), horizontal=True, index=3)
+    keys = plans[pick]
+    focus = b.selectbox("가까이 볼 시설", ["전체 배치"] + keys, index=1,
+                        format_func=lambda k: bld.FACILITIES[k]["name"] if k in bld.FACILITIES else k)
+    biomass_ha = exceed_ha if "biorefinery" in keys else 0.0
+    sm = bld.summary(keys, params, rad["kwh_m2"] if rad else 0.0, biomass_ha)
+    parts = pd.DataFrame(bld.geometry(keys, ground))
+    deckpath = bld.deck_path(ground)
+    if focus in bld.FACILITIES:
+        flat, flon = bld.FACILITIES[focus]["center"]
+        view = dict(latitude=flat - 0.0006, longitude=flon, zoom=17.6, pitch=60, bearing=-25)
     else:
-        ratio = (Z[f"{sub}_max"] / STD[sub]).round(1)
-    zone_map({k: ratio_color(v) for k, v in ratio.items()},
-             {k: f"{sub} 우려기준 대비 {v}배 (목업)" for k, v in ratio.items()}, zone_id)
-    st.caption("색: 1지역 우려기준 대비 배수 · 초록 기준 이하, 노랑→빨강 1배→30배 이상 · 농도는 목업 · "
-               "배경지도 © OpenStreetMap contributors, © CARTO")
-    tbl = pd.DataFrame({"구역": Z.index, "이름": Z["name"]})
-    for s in SUBS:
-        tbl[f"{s} (mg/kg)"] = Z[f"{s}_max"].values
-        tbl[f"{s} 배수"] = (Z[f"{s}_max"] / STD[s]).round(1).values
-    st.dataframe(tbl, hide_index=True, use_container_width=True)
+        view = dict(latitude=36.0095, longitude=126.6728, zoom=15.9, pitch=55, bearing=-20)
+    layers = [maps.terrain(texture, 1),
+              pdk.Layer("PolygonLayer", id="buildings", data=parts, get_polygon="polygon", get_elevation="height",
+                        get_fill_color="fill", extruded=True, wireframe=True, get_line_color=[226, 232, 240, 90],
+                        pickable=True, auto_highlight=True,
+                        material={"ambient": 0.5, "diffuse": 0.65, "shininess": 64, "specularColor": [90, 90, 90]}),
+              pdk.Layer("PathLayer", id="deck-glow", data=[deckpath], get_path="path", get_color=[251, 191, 36, 80],
+                        width_min_pixels=12),
+              pdk.Layer("PathLayer", id="deck", data=[deckpath], get_path="path", get_color=[253, 230, 138],
+                        width_min_pixels=3, pickable=True)] + maps.landmarks(z=40)
+    irr_m = (rad or {}).get("monthly_kwh_m2") or [0.0] * 12
+    info = {k: bld.details(k, params, rad["kwh_m2"] if rad else 0.0, irr_m) for k in keys}
+    st.markdown(ui.cards([("태양광 발전 (연간, 선택 시설 합계)", f"{sm['pv_mwh']:,.0f}", "MWh", ""),
+                          ("시설 전력 자립률", f"{sm['self_suff']:.0%}" if sm["self_suff"] else "—", "", "발전 ÷ 수요"),
+                          ("온실가스 감축 (연간)", f"{sm['co2_t']:,.0f}", "tCO₂eq", ""),
+                          ("동시 수용 인원", f"{sm['people']:,}", "명", "설계 가정")]), unsafe_allow_html=True)
+    scene3d.buildings_scene(keys, focus, lats, lons, elev, info, height=700)
+    st.caption("건물을 클릭하면 카메라가 다가가고 오른쪽에 구성·태양광·전력 정보가 열립니다. '분해해서 보기'를 누르면 외피·구조·녹색지붕·태양광이 "
+               "층층이 떨어져 어떻게 지어지는지 보입니다. 건축 개념 모델이며 실제 설계안이 아닙니다. 지형은 실제 표고 자료입니다.")
+    with st.expander("위성영상 위 배치도로 보기"):
+        st.pydeck_chart(maps.deck(layers, view), height=460)
+        st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
+    if sm["biomass_mwh_th"]:
+        st.info(f"식물정화로 수확하는 바이오매스(초과 면적 {biomass_ha:,.0f} ha 기준)를 에너지로 쓰면 연간 약 "
+                f"{sm['biomass_mwh_th']:,.0f} MWh(열)를 얻습니다. 중금속이 든 바이오매스이므로 재(ash) 처리 기준이 필요합니다.",
+                icon="🔥")
+    # ---- 시설별 전력 수지 ----
+    st.markdown('<div class="q" style="font-size:1.05rem">시설별 태양광 발전과 전력 사용</div>', unsafe_allow_html=True)
+    names = [info[k]["name"].split(" (")[0] for k in keys]
+    c1, c2 = st.columns(2)
+    with c1:
+        fig = go.Figure()
+        fig.add_trace(go.Bar(name="태양광 발전", x=names, y=[info[k]["gen_mwh"] for k in keys], marker_color="#fbbf24",
+                             text=[f"{info[k]['gen_mwh']:,.0f}" for k in keys], textposition="outside"))
+        fig.add_trace(go.Bar(name="전력 수요", x=names, y=[info[k]["demand_mwh"] for k in keys], marker_color="#60a5fa",
+                             text=[f"{info[k]['demand_mwh']:,.0f}" if info[k]["demand_mwh"] else "" for k in keys],
+                             textposition="outside"))
+        fig.update_layout(barmode="group", height=330, title=dict(text="연간 발전 vs 수요 (MWh)", font=dict(size=14)),
+                          legend=dict(y=-0.25))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    with c2:
+        fig = go.Figure()
+        months = [f"{m}월" for m in range(1, 13)]
+        for k, color in zip(keys, ["#fbbf24", "#f97316", "#facc15", "#fde047"]):
+            fig.add_trace(go.Bar(name=info[k]["name"].split(" (")[0], x=months, y=info[k]["monthly_mwh"], marker_color=color))
+        dem = sum(info[k]["demand_monthly_mwh"] for k in keys)
+        fig.add_trace(go.Scatter(name="월평균 수요 (연간 ÷ 12)", x=months, y=[dem] * 12, mode="lines",
+                                 line=dict(color="#60a5fa", dash="dash", width=3)))
+        fig.update_layout(barmode="stack", height=330, title=dict(text="월별 태양광 발전 (실측 월 일사량 기준)", font=dict(size=14)),
+                          legend=dict(y=-0.3))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
-    st.subheader("다음에 어디를 측정할까")
-    mon = zones[["zone_id", "name", "n_samples", "uncertainty", "residual_risk"]].copy()
-    mon["조사 우선도"] = (mon["uncertainty"] * mon["residual_risk"]).round(3)
-    mon = mon.sort_values("조사 우선도", ascending=False)
-    top = mon.head(2)
-    st.success(f"다음 조사 추천: **{', '.join(top['zone_id'] + ' ' + top['name'])}**")
-    st.dataframe(mon.rename(columns={"zone_id": "구역", "name": "이름", "n_samples": "시료 수",
-                                     "uncertainty": "불확실성", "residual_risk": "잔류 위해도"}),
-                 hide_index=True, use_container_width=True)
-    st.caption("조사 우선도 = 불확실성 × 잔류 위해도 (v0 규칙). 실데이터 연결 후 Kriging/GPR 예측분산과 LOOCV로 교체.")
+    # ---- 시설 하나 자세히 ----
+    dk = st.selectbox("자세히 볼 시설", keys, index=keys.index(focus) if focus in keys else 0,
+                      format_func=lambda k: info[k]["name"])
+    d = info[dk]
+    st.markdown(ui.cards([("태양광 모듈", f"{d['modules']:,}", "장", f"패널 면적 {d['pv_m2']:,} m²"),
+                          ("설비용량", f"{d['kwp']:,.1f}", "kWp", f"kWp당 연 {d['yield_kwh_kwp']:,} kWh"),
+                          ("연간 발전 / 수요", f"{d['gen_mwh']:,.0f}", f"/ {d['demand_mwh']:,.0f} MWh",
+                           f"연면적 {d['gfa_m2']:,} m² · 최대 {d['floors']}층"),
+                          ("자립률 · 연간 수지", f"{d['self_suff']:.0%}" if d["self_suff"] else "—",
+                           f"{d['net_mwh']:+,.0f} MWh", f"온실가스 감축 {d['co2_t']:,.0f} tCO₂eq")]), unsafe_allow_html=True)
+    st.markdown(f'<div class="fac"><h4>{d["name"]} — 어떻게 지어지나</h4>'
+                f'<div style="color:#cbd5e1;font-size:.92rem">{d["idea"]}</div></div>', unsafe_allow_html=True)
+    st.dataframe(pd.DataFrame(d["components"])[["구성요소", "면적(m²)", "개수", "역할"]], hide_index=True,
+                 use_container_width=True)
+    st.caption("3D 장면에서 건물을 클릭한 뒤 '분해해서 보기'를 누르면 이 구성요소들이 층별로 떨어져 보입니다. "
+               "kWp(설비용량) = 패널 면적 × 모듈 효율 × 1 kW/m² (표준조건). 발전량은 수평면 일사량 기준이라 경사 설치 효과는 반영하지 않았습니다. "
+               "월 수요는 연간 수요를 12로 나눈 값으로, 냉난방에 따른 계절 변동은 반영하지 않았습니다.")
+    st.caption(f"습지 관찰 데크 약 {deckpath['length_m']:,.0f} m · 계산식: 발전량 = 태양광 면적 × 실측 일사량 × "
+               + param_txt("PV_EFF") + " × " + param_txt("PV_PR") + " / 수요 = 연면적 × " + param_txt("EUI_EDU")
+               + " / 감축 = 발전량 × " + param_txt("GRID_EF") + " / 수용 = 연면적 × 0.6 ÷ " + param_txt("OCC_M2"))
+    st.markdown(OPEN_METEO_CREDIT, unsafe_allow_html=True)
 
-# ---------- ② 치유 공법 ----------
-with t2:
-    st.subheader(f"{zone_id} {z['name']}: 어떤 방식으로 치유할까")
-    ranked = topsis(alternatives_for_zone(alts, z), weights)
-    if z["land_cover"] == "forest":
-        st.info("숲 구역이라 대안 E(피복 + 태양광)는 제외했습니다.")
-    show = ranked[["rank", "alt_id", "name", "score", "owner"] + [c for c, _, _ in CRITERIA]].copy()
-    show["residual_risk"] = show["residual_risk"].round(2)
-    show["1순위 비율(±20%)"] = show["alt_id"].map(stab).fillna(0).map("{:.0%}".format)
-    show = show.rename(columns={"rank": "순위", "alt_id": "대안", "name": "이름", "score": "점수", "owner": "담당",
-                                **{c: label for c, label, _ in CRITERIA}})
-    st.dataframe(show, hide_index=True, use_container_width=True)
-    st.caption("대안 평가축 값은 목업입니다. 잔류 위해도 = 구역 위해도 × (1 − 대안별 저감률).")
-
-    st.markdown("**기준 병렬 표시** — 어느 기준을 따를지는 결정자가 판단합니다.")
-    std = standards.copy()
-    std["구역 최고농도(목업, mg/kg)"] = [z[f"{s}_max"] for s in std["substance"]]
-    std["우려기준 대비 배수"] = (std["구역 최고농도(목업, mg/kg)"] / std["region1_mgkg"]).round(1)
-    std["위해성 기준"] = "위해성평가 결과 연결 예정"
-    std = std.rename(columns={"substance": "물질", "region1_mgkg": "1지역 우려기준(mg/kg)", "verdict": "검증 판정",
-                              "source": "기준 출처"})
-    st.dataframe(std[["물질", "구역 최고농도(목업, mg/kg)", "1지역 우려기준(mg/kg)", "우려기준 대비 배수",
-                      "검증 판정", "위해성 기준", "기준 출처"]], hide_index=True, use_container_width=True)
-
-    with st.expander("대안 E 참고: 태양광 발전량 (Open-Meteo 실데이터 + 가정값)"):
-        try:
-            rad = open_meteo_annual_radiation()
-            eff, pr, cover = 0.20, 0.80, 0.40
-            st.metric(f"{rad['year']}년 수평면 일사량 (Open-Meteo)", f"{rad['kwh_m2']:,} kWh/m²")
-            st.metric("추정 발전량", f"{rad['kwh_m2'] * 10000 * cover * eff * pr / 1000:,.0f} MWh/ha·년")
-            st.caption(f"가정값(학생 3 검증 필요): 모듈 효율 {eff}, 성능비 {pr}, 패널 피복률 {cover}.")
-            st.markdown(OPEN_METEO_CREDIT, unsafe_allow_html=True)
-        except Exception as e:
-            st.error(f"Open-Meteo 호출 실패: {e}")
-
-# ---------- ③ 토지이용 구상 ----------
-with t3:
-    st.subheader(f"오염복원 토지이용 구상 — {scen_id} {scen_name}")
-    left, right = st.columns([3, 2])
-    with left:
-        zone_map({k: hex_rgb(LU.loc[v, "color"]) for k, v in plan["land_use"].items()},
-                 {k: f"{v} · 치유 후 위해도 {res.loc[k, '치유 후 위해도']:.2f}" for k, v in plan["land_use"].items()},
-                 zone_id, height=300)
-    with right:
-        legend = plan.reset_index()[["zone_id", "land_use"]].rename(columns={"zone_id": "구역", "land_use": "용도"})
-        legend["단계"] = legend["구역"].map(res["단계"])
-        legend["개방"] = [("가능" if LU.loc[u, "public_access"] == "yes" and res.loc[k, "치유 후 위해도"] < OPEN_LIMIT
-                         else "제한") for k, u in zip(legend["구역"], legend["용도"])]
-        st.dataframe(legend, hide_index=True, use_container_width=True)
-        st.caption("색은 용도 · 개방은 용도와 치유 후 위해도(0.25 미만)로 판정 (목업 규칙)")
-
-    st.markdown("**시나리오 비교** (생태계서비스 계수는 목업, InVEST로 교체 예정)")
-    sc = scenario_table(res)
-    st.dataframe(sc.drop(columns="scenario_id"), hide_index=True, use_container_width=True)
-    long = sc.melt(id_vars=["scenario_id", "시나리오"], var_name="지표", value_name="값")
-    long["상대값"] = long.groupby("지표")["값"].transform(lambda s: s / s.max() if s.max() else s)
-    st.altair_chart(alt.Chart(long).mark_bar().encode(
-        x=alt.X("상대값:Q", title="시나리오 중 최댓값 대비", axis=alt.Axis(format="%")),
-        y=alt.Y("지표:N", title=None, axis=alt.Axis(labelLimit=200)),
-        yOffset="scenario_id:N",
-        color=alt.Color("scenario_id:N", title="시나리오",
-                        scale=alt.Scale(domain=sorted(sc["scenario_id"]),
-                                        range=["#2e7d32" if s == scen_id else c for s, c in
-                                               zip(sorted(sc["scenario_id"]), ["#9e9e9e", "#bdbdbd", "#757575"])])),
-        tooltip=["시나리오", "지표", "값"]).properties(height=330), use_container_width=True)
-    st.caption("유지관리 부담은 낮을수록 좋습니다. 나머지 지표는 높을수록 좋습니다.")
-
-    st.markdown("**재자연화 로드맵**")
-    road = res.reset_index().assign(용도=lambda d: d["zone_id"].map(plan["land_use"]),
-                                    **{"치유 후 위해도": lambda d: d["치유 후 위해도"].round(2)},
-                                    단계=lambda d: d["단계"].map(lambda p: f"{p}단계"))
-    st.altair_chart(alt.Chart(road).mark_bar(height=16).encode(
-        x=alt.X("시작:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="d", title="연도")), x2="완료:Q",
-        y=alt.Y("zone_id:N", sort=list(road.sort_values(["단계", "치유 후 위해도"])["zone_id"]), title=None),
-        color=alt.Color("단계:N", scale=alt.Scale(range=["#2e7d32", "#f9a825", "#c62828"])),
-        tooltip=["zone_id", "이름", "1순위 공법", "용도", "치유 후 위해도", "시작", "완료"]).properties(height=220),
-        use_container_width=True)
-
-# ---------- 검증·데이터 ----------
-with t4:
-    st.subheader("이 화면의 수치는 얼마나 믿을 수 있나")
+# ---------------- ⑤ 검증 ----------------
+else:
+    st.markdown(ui.question("이 화면의 숫자는 얼마나 믿을 수 있나?",
+                            "실제 자료와 가상 자료를 나누고, 모형 계수가 어디서 왔는지, 원문과 대조한 결과를 보여줍니다."),
+                unsafe_allow_html=True)
+    board = claim_board()
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         gate_ok = gate.run(strict=False) == 0
-    st.markdown(f"검증 게이트: **{'PASS' if gate_ok else 'FAIL'}** · {buf.getvalue().strip().splitlines()[-1]}")
-    st.dataframe(board, hide_index=True, use_container_width=True)
-    st.caption("CONFIRMED 1차 출처 확인 · NEEDS_PRIMARY 2차 출처만 · REFUTED 반박됨 · MOCK 목업. 절차: docs/VERIFICATION.md")
-
-    st.markdown("**성과지표 (자료 B 평가기준)**")
-    st.dataframe(pd.DataFrame([
-        {"지표": "보간 정확도", "산정": "LOOCV RMSE", "현재": "실데이터 대기 (8주차~)"},
-        {"지표": "정화체적 추정 오차", "산정": "실제 정화량 대비 %", "현재": "실데이터 대기"},
-        {"지표": "공법 순위 안정성", "산정": "가중치 ±20% 민감도", "현재": f"{zone_id} {stab.iloc[0]:.0%} (목업 점수 기준)"},
-        {"지표": "시나리오 설득력", "산정": "전문가·시민 평가", "현재": "10주차 갤러리 워크에서 평가"},
-        {"지표": "데이터 재현성", "산정": "검증 게이트·CI", "현재": "PASS" if gate_ok else "FAIL"},
-    ]), hide_index=True, use_container_width=True)
-
-    st.markdown("**연결된 데이터**")
-    st.info(f"데이터 백엔드: **{backend}**")
-    st.dataframe(pd.DataFrame(connector_status()), hide_index=True, use_container_width=True)
-    q = st.text_input("문헌 검색 (OpenAlex)", "phytoremediation biochar heavy metal smelter soil")
-    if q:
-        try:
-            st.dataframe(pd.DataFrame([{"연도": w["publication_year"], "제목": w["display_name"],
-                                         "인용": w["cited_by_count"], "DOI": w.get("doi")} for w in openalex_search(q)]),
-                         hide_index=True, use_container_width=True)
-        except Exception as e:
-            st.error(f"OpenAlex 호출 실패: {e}")
+    v = validation("As" if sub_pick == "종합" else sub_pick)
+    sourced = int((params["status"] == "sourced").sum())
+    st.markdown(ui.cards([
+        ("검증 게이트", "PASS" if gate_ok else "FAIL", "", buf.getvalue().strip().splitlines()[-1].split(":", 1)[-1]),
+        ("보간 정확도 (한 점씩 빼고 예측)", f"×/÷{v['median_factor']:.2f}", "", f"로그 RMSE {v['rmse_log']:.2f} · {v['n']}점"),
+        ("법령 원문으로 확인된 기준값", f"{int((board['적대적'] == 'CONFIRMED').sum())}",
+         f"/ {int((board['적대적'] != 'MOCK').sum())}", "토양환경보전법 시행규칙 별표3"),
+        ("출처 확인된 모형 계수", f"{sourced}", f"/ {len(params)}", "나머지는 설계 가정"),
+    ]), unsafe_allow_html=True)
+    t1, t2, t3 = st.tabs(["자료별 성격", "모형 계수", "수치 검증 기록"])
+    with t1:
+        st.dataframe(pd.DataFrame([
+            {"자료": "지형 표고", "성격": "실제", "출처": "AWS Terrain Tiles (USGS SRTM·GMTED2010, NOAA ETOPO1)"},
+            {"자료": "위성영상", "성격": "실제", "출처": "EOxCloudless (Copernicus Sentinel-2, 2020)"},
+            {"자료": "일사량", "성격": "실제", "출처": "Open-Meteo 과거기상 (ERA5)"},
+            {"자료": "전망산·송림산림욕장 위치", "성격": "실제", "출처": "OpenStreetMap"},
+            {"자료": "토양오염우려기준 1지역", "성격": "실제·검증", "출처": "토양환경보전법 시행규칙 별표3"},
+            {"자료": "시료 80점 농도·오염 분포", "성격": "가상 (보정)", "출처": "굴뚝 거리·풍향 침적 가정. 반경 1.5 km 비소 평균·최댓값을 실제 표토 조사(96점, 평균 42.7·최대 169.8 mg/kg; 양경 외 2014)에 맞춤. 공간 분포 모양은 가정"},
+            {"자료": "치유·에너지 모형 계수", "성격": "출처 확인 / 가정", "출처": "모형 계수 탭"},
+            {"자료": "건물 매스", "성격": "개념 설계", "출처": "lib/buildings.py"}]), hide_index=True,
+            use_container_width=True)
+    with t2:
+        st.dataframe(params.reset_index().rename(columns={"param_id": "ID", "label": "계수", "value": "값", "unit": "단위",
+                                                          "status": "상태", "source_id": "출처", "note": "비고"}),
+                     hide_index=True, use_container_width=True)
+    with t3:
+        st.dataframe(board, hide_index=True, use_container_width=True)
+    with st.expander("연결된 데이터 서비스와 문헌 검색"):
+        st.caption(f"데이터 백엔드: {backend}")
+        st.dataframe(pd.DataFrame(connector_status()), hide_index=True, use_container_width=True)
+        q = st.text_input("문헌 검색 (OpenAlex)", "phytoremediation arsenic Pteris vittata field")
+        if st.button("검색", help="무료 공용 한도를 아끼려고 누를 때만 검색합니다."):
+            try:
+                st.dataframe(pd.DataFrame([{"연도": w["publication_year"], "제목": w["display_name"],
+                                             "인용": w["cited_by_count"], "DOI": w.get("doi")}
+                                            for w in openalex_search(q)]), hide_index=True, use_container_width=True)
+            except Exception as e:
+                st.error(f"OpenAlex 호출 실패: {e}")

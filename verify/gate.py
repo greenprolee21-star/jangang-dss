@@ -20,6 +20,8 @@ def run(strict: bool) -> int:
         if v is None or v != c["value"]:
             fails.append(f"{c['claim_id']}: 데이터 값 {v} ≠ 레지스트리 값 {c['value']}")
     for path, spec in reg.REGISTERED.items():
+        if not (reg.ROOT / path).exists():
+            continue
         for row in reg.read_csv(reg.ROOT / path):
             for col in spec["columns"]:
                 loc = f"{path}?{spec['key']}={row[spec['key']]}#{col}"

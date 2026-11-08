@@ -10,9 +10,11 @@ VERDICTS = ROOT / "verify" / "verdicts.jsonl"
 
 # 파일 전체가 목업인 데이터 파일. 화면 표시('목업')로 관리하고 수치별 등록은 하지 않는다.
 MOCK_FILES = {"data/mock_zones.csv", "data/mock_alternatives.csv", "data/mock_scenarios.csv",
-              "data/mock_landuse.csv", "data/mock_boreholes.csv"}
+              "data/mock_landuse.csv", "data/mock_boreholes.csv",
+              "data/mock_samples.csv"}
 # 수치마다 claims 등록이 필요한 데이터 파일과 열
-REGISTERED = {"data/standards.csv": {"key": "substance", "columns": ["region1_mgkg"]}}
+REGISTERED = {"data/standards.csv": {"key": "substance", "columns": ["region1_mgkg"]},
+              "data/model_params.csv": {"key": "param_id", "columns": ["value"]}}
 
 
 def read_csv(path: Path) -> list[dict]:

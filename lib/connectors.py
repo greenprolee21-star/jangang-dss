@@ -49,9 +49,15 @@ def open_meteo_annual_radiation(year: int = 2025, lat: float = SITE_LAT, lon: fl
         headers=UA, timeout=30,
     )
     r.raise_for_status()
-    vals = [v for v in r.json()["daily"]["shortwave_radiation_sum"] if v is not None]
+    d = r.json()["daily"]
+    monthly = [0.0] * 12
+    for day, v in zip(d["time"], d["shortwave_radiation_sum"]):
+        if v is not None:
+            monthly[int(day[5:7]) - 1] += v / 3.6
+    vals = [v for v in d["shortwave_radiation_sum"] if v is not None]
     mj = sum(vals)
-    return {"year": year, "days": len(vals), "mj_m2": round(mj, 1), "kwh_m2": round(mj / 3.6, 1)}
+    return {"year": year, "days": len(vals), "mj_m2": round(mj, 1), "kwh_m2": round(mj / 3.6, 1),
+            "monthly_kwh_m2": [round(m, 1) for m in monthly]}
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
