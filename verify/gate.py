@@ -24,6 +24,9 @@ def run(strict: bool) -> int:
             continue
         for row in reg.read_csv(reg.ROOT / path):
             for col in spec["columns"]:
+                cell = (row.get(col) or "").strip()
+                if not cell or cell == "0":
+                    continue      # 빈 칸과 0(해당 없음)은 등록 대상 수치가 아니다
                 loc = f"{path}?{spec['key']}={row[spec['key']]}#{col}"
                 if loc not in registered:
                     fails.append(f"등록 안 된 수치: {loc}")

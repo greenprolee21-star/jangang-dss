@@ -47,6 +47,19 @@ def image_url(values: np.ndarray, kind: str, alpha: int = 190, up: int = 3) -> s
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
+def class_image_url(classes: np.ndarray, colors: dict, alpha: int = 200) -> str:
+    """정수 구역 격자(0 = 칠하지 않음) → 반투명 PNG. colors = {구역 번호: (R, G, B)}."""
+    h, w = classes.shape
+    img = np.zeros((h, w, 4), np.uint8)
+    for k, rgb in colors.items():
+        m = classes == k
+        img[m, :3] = rgb
+        img[m, 3] = alpha
+    buf = io.BytesIO()
+    Image.fromarray(img[::-1], "RGBA").save(buf, format="PNG", optimize=True)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
 def bitmap(url: str, lats, lons, layer_id="heat") -> pdk.Layer:
     d_lat, d_lon = (lats[1] - lats[0]) / 2, (lons[1] - lons[0]) / 2
     return pdk.Layer("BitmapLayer", id=layer_id, image=pdk.types.String(url),

@@ -5,3 +5,4 @@ __pycache__/
 verify/sources/
 verify/.local/
 .pytest_cache/
+data/external/

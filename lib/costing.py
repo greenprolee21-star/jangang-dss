@@ -1,0 +1,43 @@
+"""v2 원가: 단가(범위) × 물량 → 원가 분포.
+
+단가는 data/v2/unit_costs.csv의 범위에서 균등분포로 뽑는다. 업체는 이 표를 자기 단가로 바꿔 쓴다.
+v2의 기본 단가는 국내 공법별 단가표가 없어 미국 FRTR(2006년 달러) 값을 참고값으로 쓴다.
+환산: 2006년 달러 × (최근 CPI ÷ 2006년 CPI) × 원/달러 환율. 국가·연도가 달라 '참고용'이다.
+"""
+import numpy as np
+import pandas as pd
+
+
+def usd_to_krw_factor(general: pd.DataFrame, price_year: int | None) -> float:
+    """price_year 달러 → 최근 연도 원화. 연도가 없으면 물가 보정 없이 환율만 곱한다."""
+    g = general.set_index("param_id")["value"]
+    fx = float(g["FX_KRW_PER_USD"])
+    if price_year and int(price_year) == 2006:
+        return fx * float(g["CPI_LATEST"]) / float(g["CPI_2006"])
+    return fx
+
+
+KEY = {"D": "WASH", "B": "STAB", "C": "PHYTO", "F": "DISP"}
+
+
+def select(costs: pd.DataFrame, basis: str) -> pd.DataFrame:
+    """공법마다 한 줄: 고른 기준(FRTR 또는 JANGHANG)을 쓰고, 그 기준에 값이 없는 공법은 다른 기준 값으로 채운다."""
+    rows = []
+    for m, key in KEY.items():
+        pick = costs[(costs["method"] == m) & (costs["basis"] == basis)]
+        if pick.empty or pick[["low", "high"]].isna().all(axis=None):     # 그 기준에 값이 없으면 다른 기준 값을 쓴다
+            pick = costs[(costs["method"] == m) & (costs["basis"] != basis)]
+        rows.append(pick.iloc[0].to_dict() | {"cost_id": key})
+    return pd.DataFrame(rows)
+
+
+def draw_unit_costs(costs: pd.DataFrame, general: pd.DataFrame, n: int, rng: np.random.Generator,
+                    basis: str = "FRTR") -> dict:
+    """공법별 단가 뽑기 (원/단위). 반환: {WASH|STAB|PHYTO|DISP: (n,) 원}"""
+    out = {}
+    for r in select(costs, basis).itertuples():
+        f = usd_to_krw_factor(general, None if pd.isna(r.price_year) else int(r.price_year)) \
+            if r.currency == "USD" else 1.0
+        lo, hi = float(r.low) * f, float(r.high) * f
+        out[r.cost_id] = rng.uniform(lo, hi, n) if hi > lo else np.full(n, lo)
+    return out

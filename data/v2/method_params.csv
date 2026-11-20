@@ -1,0 +1,9 @@
+param_id,method,label,low,high,unit,status,source_low,source_high,note
+WASH_EFF,D,토양세척 비소 제거율 (장항 토양 1회 세척),12.3,70.5,%,sourced,PARAM-WASH_EFF,SRC-CHO2020,"하한: 장항 밭 토양, 0.5 M 인산암모늄 1회 2시간 (임진우 외 2014, p.50). 상한: 장항 표토, 황산·인산 1:1 혼합산 실험실 (Cho et al. 2020). 장항 현장 플랜트의 자갈·모래 분획 약 60% (Kim et al. 2012)는 이 범위 안. 왕수 기준 전함량"
+STAB_RED,B,안정화 생물학적접근성 비소 저감률 (철 기반 개량제·장항 토양),29.0,86,%,sourced,SRC-AHN2017,PARAM-BIOCHAR_STAB,하한: 안정화제 A 1% 최저값 29.0% (안진성 외 2017). 상한: 자철석 5% 최고값 86% (양경 외 2016). 총농도는 줄지 않음. 석탄재+탄산칼슘은 +138~+375% 증가한 사례가 있어 철 기반만 범위에 넣음. 안진성 외 2017 Table 3은 PDF 추출에서 열 순서가 섞여 성분 대조가 불확실함
+PHYTO_RM,C,고사리 비소 제거량 (현장시험),,5,kg/ha·년,sourced,,SRC-MATZEN2022,하한: Kohda et al. 2022 8년 누적 'More than … 2.82 kg of As per hectare' ÷ 8년 = 0.3525 (154 m² 시험구를 ha로 환산한 값이고 '이상'이라 하한 성격). 상한: Matzen et al. 2022의 최적 처리구(조립질 토양) 2년차 최고 제거량 '5 ± 1 kg As/ha/y'의 평균 — 이후 해에는 감소하므로 낙관적. 두 출처 모두 초록만 확인
+PHYTO_KOHDA_TOTAL,C,고사리 8년 누적 비소 제거량 (일본 아한대 현장),2.82,2.82,kg/ha,sourced,SRC-KOHDA2022,SRC-KOHDA2022,'convertible to 2.82 kg of As per hectare' (초록)
+PHYTO_KOHDA_YEARS,C,위 현장시험 기간,8,8,년,sourced,SRC-KOHDA2022,SRC-KOHDA2022,'An 8-year study' (제목)
+WASH_RATE,D,토양세척 플랜트 처리 속도 (1기),50,100,short ton/hr,sourced,SRC-FRTR-WASHPDF,SRC-FRTR-WASHPDF,"FRTR 토양세척 RACER 비용모델 'Size of Soil Washing Plant (Tons/Hr) 50 100'. 같은 시트에서 10,000 CY × 2,600 lb ÷ 2,000 = 13,000 'Tons'이므로 미국 톤(short ton, 907.18 kg)이다. 코드가 미터톤으로 환산(× 0.907). 실측 아닌 모델 가정값이며 시나리오 오염물질은 SVOC. 상용 플랜트 사양 80~100 t/hr (Boskalis 2023), 장항 시험 플랜트 3 t/hr (Kim et al. 2012)"
+STAB_RATE,B,안정화 혼합 처리 속도 (1조),36,72,t/hr,sourced,SRC-FRTR-SSINSITU,SRC-FRTR-SSINSITU,FRTR 원위치 얕은 토양 혼합 '36 to 72 metric tons (40 to 80 tons) per hour' 평균
+PHYTO_WINTER,C,고사리 무피복 월동 생존율 상한 (청주 노지),10,10,%,sourced,SRC-OH2007,SRC-OH2007,원문은 '10% 미만'. 장항에 쓰려면 해마다 다시 심거나 월동 시설이 필요하며 그 비용은 단가에 따로 넣지 않았음

@@ -14,7 +14,14 @@ MOCK_FILES = {"data/mock_zones.csv", "data/mock_alternatives.csv", "data/mock_sc
               "data/mock_samples.csv"}
 # 수치마다 claims 등록이 필요한 데이터 파일과 열
 REGISTERED = {"data/standards.csv": {"key": "substance", "columns": ["region1_mgkg"]},
-              "data/model_params.csv": {"key": "param_id", "columns": ["value"]}}
+              "data/model_params.csv": {"key": "param_id", "columns": ["value"]},
+              # v2 견적 대시보드 (빈 칸과 0은 수치가 아니므로 게이트가 건너뛴다)
+              "data/v2/method_params.csv": {"key": "param_id", "columns": ["low", "high"]},
+              "data/v2/unit_costs.csv": {"key": "cost_id", "columns": ["low", "high"]},
+              "data/v2/general_params.csv": {"key": "param_id", "columns": ["value"]},
+              "data/v2/janghang_measured_as.csv": {"key": "point_id", "columns": ["as_mgkg"]},
+              "data/v2/cost_references.csv": {"key": "ref_id",
+                                              "columns": ["unit_krw_per_m3", "amount_100m_krw", "soil_m3", "waste_m3"]}}
 
 
 def read_csv(path: Path) -> list[dict]:

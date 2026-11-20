@@ -1,0 +1,63 @@
+"""v2 발주 조건: 정화 구역별 물량(m³)·농도·목표 기준.
+
+v2는 "물량은 발주처가 정확히 알고 고시한다"고 가정한다. 장항에는 실제 발주 문서가 없으므로,
+시연용 발주 조건을 비소 농도 지도에서 만든다. 지도는 두 가지다.
+- 추정 지도(기본, kriged_as_plume): 타코마 실측에서 배운 확산 모양 + 장항 실측으로 맞춘 회귀 크리깅
+- 가상 시료 지도(kriged_as): v1 가상 시료 80점의 정규 크리깅
+- 구역 = 예측 농도가 우려기준을 넘는 칸을 농도 단계(기준 1~2배, 2~4배, 4배 초과)로 나눈 것
+- 물량 = 구역 면적 × 정화 깊이(가정값, data/v2/assumptions.csv)
+- 구역 안 농도 분포 = 그 구역 칸들의 예측 농도 (기준 달성 확률 계산에 쓴다)
+실제 발주에서는 이 표를 발주 문서의 구역별 물량·농도로 바꿔 넣는다.
+"""
+from dataclasses import dataclass
+
+import numpy as np
+
+from lib import field, plume
+
+BANDS = [  # (구역 id, 이름, 기준 대비 하한 배수, 상한 배수)
+    ("Z1", "구역 1 · 기준 1~2배", 1.0, 2.0),
+    ("Z2", "구역 2 · 기준 2~4배", 2.0, 4.0),
+    ("Z3", "구역 3 · 기준 4배 초과", 4.0, np.inf),
+]
+
+
+@dataclass
+class Zone:
+    zone_id: str
+    name: str
+    area_ha: float
+    volume_m3: float
+    conc_mgkg: np.ndarray      # 구역 칸들의 예측 농도 (mg/kg)
+    mask: np.ndarray           # 지도용 격자 마스크
+
+    @property
+    def mean_conc(self) -> float:
+        return float(np.mean(self.conc_mgkg)) if len(self.conc_mgkg) else 0.0
+
+    @property
+    def p90_conc(self) -> float:
+        return float(np.quantile(self.conc_mgkg, 0.9)) if len(self.conc_mgkg) else 0.0
+
+
+def zones_from_kriging(conc: np.ndarray, standard: float, cell_ha: float, depth_m: float) -> list[Zone]:
+    """예측 농도 격자 → 농도 단계별 구역. 바다(NaN)는 빠진다."""
+    ratio = conc / standard
+    out = []
+    for zid, name, lo, hi in BANDS:
+        m = (ratio > lo) & (ratio <= hi)
+        m = np.where(np.isnan(ratio), False, m)
+        area = float(m.sum() * cell_ha)
+        out.append(Zone(zid, name, area, area * 10000 * depth_m, conc[m], m))
+    return out
+
+
+def kriged_as(samples, lats, lons, land) -> np.ndarray:
+    """v1 크리깅(로그 농도 정규 크리깅)의 비소 예측 중앙값 격자."""
+    k = field.krige(samples, "As", lats, lons, land)
+    return np.exp(k["mu"])
+
+
+def kriged_as_plume(lats, lons, land, basis: str = "survey") -> np.ndarray:
+    """비교 부지(타코마)에서 배운 확산 모양 + 장항 실측으로 맞춘 비소 예측 중앙값 격자 (lib/plume.py)."""
+    return plume.janghang_map(lats, lons, land, basis)["conc"]
