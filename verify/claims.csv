@@ -62,7 +62,7 @@ V2-WASH_UNITS-VALUE,세척 플랜트 수 (assumption),,,,,data/v2/general_params
 V2-STAB_UNITS-VALUE,안정화 장비 조 수 (assumption),,,,,data/v2/general_params.csv?param_id=STAB_UNITS#value,true
 V2-DISP_RATE_T_HR-VALUE,굴착·반출 처리 속도 (1조) (assumption),,,,,data/v2/general_params.csv?param_id=DISP_RATE_T_HR#value,true
 V2-DISP_UNITS-VALUE,굴착·반출 장비 조 수 (assumption),,,,,data/v2/general_params.csv?param_id=DISP_UNITS#value,true
-V2-HOURS_PER_DAY-VALUE,Hours of Operation per Day,16,시간,SRC-FRTR-WASHPDF,,data/v2/general_params.csv?param_id=HOURS_PER_DAY#value,false
+V2-HOURS_PER_DAY-VALUE,1일의 근로시간은 휴게시간을 제외하고 8시간을 초과할 수 없다,8,시간,SRC-LAW-LSA,제50조②,data/v2/general_params.csv?param_id=HOURS_PER_DAY#value,false
 V2-DAYS_PER_WEEK-VALUE,Days of Operation per Week,5,일,SRC-FRTR-WASHPDF,,data/v2/general_params.csv?param_id=DAYS_PER_WEEK#value,false
 V2-WEEKS_PER_YEAR-VALUE,Weeks of Operation per Year,42,주,SRC-FRTR-WASHPDF,,data/v2/general_params.csv?param_id=WEEKS_PER_YEAR#value,false
 V2-DEPTH_M-VALUE,정화 깊이 (assumption),,,,,data/v2/general_params.csv?param_id=DEPTH_M#value,true

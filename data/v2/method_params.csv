@@ -6,4 +6,4 @@ PHYTO_KOHDA_TOTAL,C,고사리 8년 누적 비소 제거량 (일본 아한대 현
 PHYTO_KOHDA_YEARS,C,위 현장시험 기간,8,8,년,sourced,SRC-KOHDA2022,SRC-KOHDA2022,'An 8-year study' (제목)
 WASH_RATE,D,토양세척 플랜트 처리 속도 (1기),50,100,short ton/hr,sourced,SRC-FRTR-WASHPDF,SRC-FRTR-WASHPDF,"FRTR 토양세척 RACER 비용모델 'Size of Soil Washing Plant (Tons/Hr) 50 100'. 같은 시트에서 10,000 CY × 2,600 lb ÷ 2,000 = 13,000 'Tons'이므로 미국 톤(short ton, 907.18 kg)이다. 코드가 미터톤으로 환산(× 0.907). 실측 아닌 모델 가정값이며 시나리오 오염물질은 SVOC. 상용 플랜트 사양 80~100 t/hr (Boskalis 2023), 장항 시험 플랜트 3 t/hr (Kim et al. 2012)"
 STAB_RATE,B,안정화 혼합 처리 속도 (1조),36,72,t/hr,sourced,SRC-FRTR-SSINSITU,SRC-FRTR-SSINSITU,FRTR 원위치 얕은 토양 혼합 '36 to 72 metric tons (40 to 80 tons) per hour' 평균
-PHYTO_WINTER,C,고사리 무피복 월동 생존율 상한 (청주 노지),10,10,%,sourced,SRC-OH2007,SRC-OH2007,원문은 '10% 미만'. 장항에 쓰려면 해마다 다시 심거나 월동 시설이 필요하며 그 비용은 단가에 따로 넣지 않았음
+PHYTO_WINTER,C,고사리 무피복 월동 생존율 상한 (청주 노지),10,10,%,sourced,SRC-OH2007,SRC-OH2007,원문(학술대회 초록)은 '무피복 처리구에서는 식재지에 관계없이 10% 미만'. 저자 결론은 왕겨피복으로 중부지방 노지 월동 가능. 피복 없이 노지에 둘 때의 값으로만 쓴다. 해마다 다시 심는 운영의 근거는 Kohda 외 2022(매년 봄 새 묘)

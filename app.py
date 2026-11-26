@@ -9,6 +9,7 @@ v1 대시보드는 app_v1.py로 보존했다 (streamlit run app_v1.py).
 """
 import contextlib
 import io
+import json
 
 import numpy as np
 import pandas as pd
@@ -21,6 +22,8 @@ from lib import bid as bidm
 from lib import efficiency as eff
 from lib import estimate as est
 from lib import field, hydro, maps, plume, raster, site_conditions as sc, ui
+from lib import process_sim as ps
+from lib import sources as src_mod
 from lib.db import claim_board, load_tables
 from lib.site3d import basemaps, credit_html
 from verify import gate
@@ -53,15 +56,31 @@ CELL_HA = field.cell_area_ha(lats)
 
 
 CONC_SOURCES = {
-    "survey": "추정 지도 · 타코마 확산 모양 + 매입구역 조사 평균 (기본)",
-    "points": "추정 지도 · 타코마 확산 모양 + 논문 실측 14점",
+    "forest": "추정 지도 · 장항 실측 110점 + 숲 비율 (기본)",
+    "noforest": "추정 지도 · 장항 실측 110점, 숲 미반영 (비교)",
+    "sources": "추정 지도 · 시설별 배출원 (굴뚝 + 공장 핵심부 + 원광 야적장, 비교)",
     "mock": "가상 시료 80점 (v2 초기 시연용)",
 }
+SRC_NAME = {"SRC-WOO2010": "우상덕 외 2010", "SRC-AHN2017": "안진성 외 2017", "SRC-YANG2014": "양경 외 2014"}
+
+
+@st.cache_data
+def facility_polygons() -> list:
+    """배출원 후보 다각형 (data/v2/janghang_sources.geojson). 민감도용 슬래그 후보는 옅게."""
+    gj = json.loads(src_mod.SOURCES_FILE.read_text(encoding="utf-8"))
+    out = []
+    for f in gj["features"]:
+        if f["geometry"]["type"] != "Polygon":
+            continue
+        pr = f["properties"]
+        out.append({"polygon": f["geometry"]["coordinates"][0], "name": pr["name"],
+                    "fill": [251, 191, 36, 40 if pr.get("sensitivity_only") else 90]})
+    return out
 
 
 @st.cache_data(show_spinner="비소 농도 지도를 계산하는 중…")
 def conc_as(src: str):
-    """비소 예측 농도 격자(중앙값, mg/kg). survey·points는 lib/plume.py의 회귀 크리깅, mock은 v1 가상 시료 크리깅."""
+    """비소 예측 농도 격자(중앙값, mg/kg). forest·noforest는 lib/plume.py의 회귀 지도, mock은 v1 가상 시료 크리깅."""
     if src == "mock":
         return sc.kriged_as(samples, lats, lons, land)
     return sc.kriged_as_plume(lats, lons, land, src)
@@ -69,11 +88,19 @@ def conc_as(src: str):
 
 @st.cache_data
 def measured_points():
+    """지도에 찍을 실측: 논문 지점 14점은 한 점씩, 양경 2014 구역 시료 96점은 구역마다 한 점(평균)으로."""
     m = plume.load_measured()
-    m["label"] = m.apply(lambda r: f"{r.point_id} · {r.land_use} · 비소 {r.as_mgkg:g} mg/kg "
-                                   f"({r.depth_cm} cm, {'우상덕 외 2010' if 'WOO' in r.source_id else '안진성 외 2017'})",
-                         axis=1)
-    return m[["point_id", "lat", "lon", "as_mgkg", "land_use", "depth_cm", "source_id", "label"]]
+    pts = m[m["ou"].isna()].copy()
+    pts["label"] = pts.apply(lambda r: f"{r.point_id} · {r.land_use} · 비소 {r.as_mgkg:g} mg/kg "
+                                       f"({r.depth_cm} cm, {SRC_NAME[r.source_id]})", axis=1)
+    ou = (m[m["ou"].notna()].groupby("ou")
+          .agg(lat=("lat", "first"), lon=("lon", "first"), land_use=("land_use", "first"), depth_cm=("depth_cm", "first"),
+               source_id=("source_id", "first"), n=("as_mgkg", "size"), as_mgkg=("as_mgkg", "mean"),
+               lo=("as_mgkg", "min"), hi=("as_mgkg", "max")).reset_index().rename(columns={"ou": "point_id"}))
+    ou["label"] = ou.apply(lambda r: f"{r.point_id} · {r.land_use} · {r.n}점 평균 {r.as_mgkg:.1f} mg/kg "
+                                     f"(범위 {r.lo:g}~{r.hi:g}, {r.depth_cm} cm, 양경 외 2014)", axis=1)
+    cols = ["point_id", "lat", "lon", "as_mgkg", "land_use", "depth_cm", "source_id", "label"]
+    return pd.concat([pts[cols], ou[cols]], ignore_index=True)
 
 
 @st.cache_data
@@ -96,9 +123,9 @@ with st.sidebar:
     cap("v2 · 정화업체·컨설팅사 견적 담당자용 · 비소(As)")
     st.markdown("**발주 조건 (시연용 가정)**")
     conc_src = st.radio("비소 농도 지도", list(CONC_SOURCES), format_func=CONC_SOURCES.get,
-                        help="추정 지도: 타코마 구리제련소 실측 2만여 구획에서 배운 거리·바람 감소 모양에 장항 실측을 맞춘 "
-                             "회귀 크리깅. 두 장항 자료(매입구역 96점 평균 42.7 mg/kg, 논문 14점)의 수준이 크게 달라 "
-                             "기준을 고르게 했습니다. 실측 지도가 아닙니다.")
+                        help="추정 지도: 타코마 구리제련소 실측 2만여 구획에서 배운 거리·바람 감소 모양에, 장항 실측 "
+                             "110점(논문 3편)으로 농도 수준과 숲 효과를 맞춘 회귀. 숲 비율은 ESA WorldCover 2021 위성 "
+                             "토지피복. 실측 지도가 아닙니다.")
     depth = st.slider("정화 깊이 (m)", 0.1, 1.5, float(D["DEPTH_M"]), 0.05,
                       help="가정값. 실제 발주에서는 고시 물량을 그대로 쓴다.")
     deadline = st.slider("준공 기한 (개월)", 6, 120, int(D["DEADLINE_MONTHS"]), 1, help="가정값 (시연용).")
@@ -152,6 +179,20 @@ def run(combo: dict, n: int):
     return est.simulate(zones, combo, mp, costs, general, OPTS, n=n)
 
 
+@st.cache_resource(show_spinner="하루 단위 공정을 계산하는 중…", max_entries=6)
+def process_run(combo_items: tuple, order: str, p_items: tuple, opts_items: tuple, n: int, src: str, depth_m: float):
+    """공정 시뮬레이션 (lib/process_sim.py). 결과가 커서 복사 없이 보관한다(cache_resource, 읽기만 함)."""
+    o = dict(opts_items)
+    zs = sc.zones_from_kriging(conc_as(src), STD_AS, CELL_HA, depth_m)
+    u = ps.build_units(zs, dict(combo_items), lats, lons, STD_AS, depth_m, o["SOIL_BD"], plume.stack_janghang(), order)
+    if u.n == 0:
+        return None
+    res = ps.simulate(u, o, mp, costs, general, dict(p_items), ps.load_weather(), n_runs=n, basis=o["COST_BASIS"])
+    res["areas"] = ps.area_curves(res)
+    res["q"] = {k: ps.daily_quantiles(res, k) for k in ("stock", "queue", "cost")}
+    return res
+
+
 # ---------------- 머리 ----------------
 st.markdown(ui.hero(
     "장항 정화 견적·입찰 검토 대시보드 v2",
@@ -159,23 +200,25 @@ st.markdown(ui.hero(
     "입찰가별 손실 확률을 보여줍니다. 공법 효율과 단가는 문헌의 범위에서 수천 번 뽑아 계산합니다.",
     [("우려기준: 법령 원문 확인", "real"), ("효율 범위: 장항·국내외 논문", "real"), ("단가: 장항 계약 단가 · 미국 FRTR", "real"),
      ("처리 속도: FRTR·상용 플랜트", "real"), ("지체상금: 국가계약법", "real"),
-     (("시료 농도·물량: 시연용 가상", "mock") if IS_MOCK_MAP else ("농도 지도: 실측 맞춤 추정 (타코마 학습)", "real")),
+     (("시료 농도·물량: 시연용 가상", "mock") if IS_MOCK_MAP else ("농도 지도: 장항 실측 110점 맞춤 추정", "real")),
      ("깊이·기한·반출 속도: 가정", "mock")]),
     unsafe_allow_html=True)
 st.markdown(ui.cards([
-    ("정화 대상 면적 (비소 1지역 기준 초과)", f"{total_a:,.1f}", "ha", f"크리깅 예측 중앙값 기준 · {MAP_NOTE}"),
+    ("정화 대상 면적 (비소 1지역 기준 초과)", f"{total_a:,.1f}", "ha", f"예측 중앙값 기준 · {MAP_NOTE}"),
     ("정화 물량 (고시값 가정)", f"{total_v / 1e4:,.1f}", "만 m³", f"면적 × 깊이 {depth:g} m (가정)"),
     ("비소 우려기준 (1지역)", f"{STD_AS:g}", "mg/kg", "토양환경보전법 시행규칙 별표3 · 원문 대조 완료"),
     ("준공 기한", f"{deadline}", "개월", "가정 · 사이드바에서 조정"),
 ]), unsafe_allow_html=True)
 
-PAGES = ["① 발주 조건", "② 공법별 기준 달성", "③ 조합 비교", "④ 원가·공기·입찰가", "⑤ 공사 중 유출수", "⑥ 근거·가정"]
+PAGES = ["① 발주 조건", "② 공법별 기준 달성", "③ 조합 비교", "④ 원가·공기·입찰가", "⑤ 공사 중 유출수", "⑥ 근거·가정",
+         "⑦ 공정 시뮬레이션"]
 try:      # ?page=3 처럼 주소로 화면을 바로 열 수 있다 (발표·공유용)
     start_page = min(max(int(st.query_params.get("page", 1)) - 1, 0), len(PAGES) - 1)
 except ValueError:
     start_page = 0
 page = option_menu(None, PAGES,
-                   icons=["clipboard-data", "eyedropper", "diagram-3", "cash-coin", "droplet-half", "shield-check"],
+                   icons=["clipboard-data", "eyedropper", "diagram-3", "cash-coin", "droplet-half", "shield-check",
+                          "calendar-range"],
                    orientation="horizontal", default_index=start_page, key="nav2",
                    styles={"container": {"padding": "4px", "background-color": "#0f1a2e", "border-radius": "14px",
                                          "border": "1px solid rgba(148,163,184,.18)"},
@@ -200,17 +243,23 @@ if page == "① 발주 조건":
         if IS_MOCK_MAP:
             pts, pt_color, pt_name = samples.assign(label="가상 시료"), [248, 250, 252], "가상 시료 지점"
         else:
-            pts, pt_color, pt_name = measured_points(), [56, 189, 248], "논문 실측 14점 (위치는 그림에서 읽은 근사)"
+            pts, pt_color, pt_name = measured_points(), [56, 189, 248], "실측: 논문 지점 14점 + 양경 2014 구역 6곳 (위치는 그림에서 읽은 근사)"
         layers = list(base_layers) + [raster.bitmap(raster.class_image_url(classes, ZONE_RGB), lats, lons, "zones"),
                                       pdk.Layer("ScatterplotLayer", id="samples", data=pts, pickable=not IS_MOCK_MAP,
                                                 get_position=["lon", "lat"], get_radius=9 if not IS_MOCK_MAP else 7,
                                                 radius_min_pixels=3 if IS_MOCK_MAP else 5,
                                                 get_fill_color=pt_color + [235], get_line_color=[2, 6, 23],
                                                 stroked=True, line_width_min_pixels=1)] + maps.landmarks()
+        fac_legend = []
+        if conc_src == "sources":
+            layers.append(pdk.Layer("PolygonLayer", id="facilities", data=facility_polygons(), get_polygon="polygon",
+                                    filled=True, get_fill_color="fill", get_line_color=[251, 191, 36],
+                                    line_width_min_pixels=2, stroked=True, pickable=True))
+            fac_legend = [("배출원 후보 (항공사진 판독, ±50 m 이상)", [251, 191, 36])]
         st.pydeck_chart(maps.deck(layers, maps.VIEW_2D), height=560)
         st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
         st.markdown(maps.legend_html([(z.name, list(ZONE_RGB[k])) for k, z in enumerate(zones, start=1)]
-                                     + [(pt_name, pt_color)]), unsafe_allow_html=True)
+                                     + [(pt_name, pt_color)] + fac_legend), unsafe_allow_html=True)
     with right:
         tab = pd.DataFrame([{"구역": z.name, "면적(ha)": round(z.area_ha, 1), "물량(m³)": round(z.volume_m3),
                              "평균 농도(mg/kg)": round(z.mean_conc, 1), "상위 10% 농도(mg/kg)": round(z.p90_conc, 1)}
@@ -225,26 +274,57 @@ if page == "① 발주 조건":
                 "구역 경계는 농도 단계로 나눈 것이며 실제 관리 경계가 아니다.")
         else:
             pp = plume.load_params()
+            forest_txt = (f"숲 비율(위성 토지피복 © ESA WorldCover project 2021 / Copernicus Sentinel data, CC BY 4.0. "
+                          f"숲 100%면 ×{np.exp(pp['JH_GAMMA_FOREST']):.1f})을 더해 "
+                          if conc_src == "forest" else "숲 효과 없이 ")
+            if conc_src == "sources":
+                sp_ = src_mod.load_params()
+                cap(f"농도: 배출원 여러 곳(굴뚝, 공장 핵심부, 원광 하역·야적장)의 기여를 더한 모형. 굴뚝은 타코마에서 배운 "
+                    f"거리 감소, 낮은 시설은 거리 척도 {sp_['GROUND_L_M']:.0f} m·감소 지수 {sp_['GROUND_B']:.0f}(후보 15개 중 "
+                    "교차검증으로 고름)를 쓰고, 배경·배출원별 세기·숲 계수를 장항 실측 110점에 맞춘 예측 중앙값. 시설 위치는 "
+                    "국토지리정보원 국토정보맵 항공사진(1954·1984·1989·2025)에서 굴뚝 기준 방위·거리로 판독한 추정이다. "
+                    "아래 '배출원 모형 비교'를 함께 볼 것. 그 아래 설명은 기본 지도(굴뚝 하나) 기준이다.")
             cap(f"농도: 타코마 ASARCO 구리제련소 실측 {pp['N_MEASURED']:,.0f}개 구획(+굴착 {pp['N_CENSORED']:,.0f}개는 "
                 f"하한)으로 맞춘 감소식 — 굴뚝 거리가 2배면 농도 ×{2 ** pp['DECAY_B']:.2f}, 바람이 잦은 쪽이 조금 높음 — 에 "
-                f"장항 바람(ERA5)을 넣고, 농도 수준은 "
-                + ("매입구역 표토 96점 평균 42.7 mg/kg(양경 외 2014)에 맞춘 뒤" if conc_src == "survey"
-                   else "논문 실측 14점의 평균에 맞춘 뒤")
-                + " 실측 14점의 차이를 크리깅으로 더한 예측 중앙값. 실측 지도가 아니다. 지형 DEM으로 바다를 뺐고, "
-                  "구역 경계는 농도 단계로 나눈 것이다.")
-            with st.expander("실측 14점과 검증 결과"):
+                f"장항 바람(ERA5)을 넣고, {forest_txt}장항 실측 {pp['JH_N']:.0f}점(우상덕 외 2010 8점, 안진성 외 2017 6점, "
+                "양경 외 2014 매입구역 6개 구역 96점)으로 농도 수준을 맞춘 예측 중앙값. 실측 지도가 아니다. "
+                "지형 DEM으로 바다를 뺐고, 구역 경계는 농도 단계로 나눈 것이다.")
+            with st.expander("장항 실측과 검증 결과"):
                 mp_ = measured_points()
-                st.dataframe(mp_[["point_id", "land_use", "depth_cm", "as_mgkg", "lat", "lon"]]
-                             .rename(columns={"point_id": "지점", "land_use": "토지", "depth_cm": "깊이(cm)",
-                                              "as_mgkg": "비소(mg/kg)", "lat": "위도(근사)", "lon": "경도(근사)"}),
+                st.dataframe(mp_[["point_id", "land_use", "depth_cm", "as_mgkg", "source_id", "lat", "lon"]]
+                             .assign(source_id=lambda d: d["source_id"].map(SRC_NAME), as_mgkg=lambda d: d["as_mgkg"].round(1))
+                             .rename(columns={"point_id": "지점·구역", "land_use": "토지", "depth_cm": "깊이(cm)",
+                                              "as_mgkg": "비소(mg/kg, 구역은 평균)", "source_id": "출처",
+                                              "lat": "위도(근사)", "lon": "경도(근사)"}),
                              hide_index=True, use_container_width=True)
-                key = "SURVEY" if conc_src == "survey" else "POINTS"
-                cap(f"한 점씩 빼고 예측한 오차(로그): 평균 치우침 {pp[f'CV_JH_{key}_BIAS_RK']:+.2f} "
-                    f"(×{np.exp(pp[f'CV_JH_{key}_BIAS_RK']):.2f}), RMSE {pp[f'CV_JH_{key}_RMSE_RK']:.2f}. "
-                    f"조사 평균 기준 지도는 14점보다 평균 {np.exp(-pp['CV_JH_SURVEY_BIAS_RK']):.1f}배 낮게 예측한다 — "
-                    "14점 중 8점이 오염이 쌓이는 숲 시료이고 "
-                    "(우상덕 외 2010은 '밭·논·대지는 객토·혼합, 임야는 축적'으로 설명), 매입구역 96점은 토지 전체를 고르게 "
-                    "조사했기 때문으로 본다 [해석]. 위치는 논문 지점도를 축척 막대로 읽은 근사값(수십 m 오차 가능).")
+                st.dataframe(pd.DataFrame([
+                    {"모형": "수준 + 거리·바람 (숲 미반영)", "전체": pp["CV_JH_RMSE_TREND"], "논문 지점 14점": pp["CV_JH_RMSE_POINTS_TREND"]},
+                    {"모형": "+ 숲 비율 (기본 지도)", "전체": pp["CV_JH_RMSE_FOREST"], "논문 지점 14점": pp["CV_JH_RMSE_POINTS_FOREST"]},
+                    {"모형": "+ 숲 비율 + 잔차 크리깅 (지도에 안 씀)", "전체": pp["CV_JH_RMSE_FOREST_RK"], "논문 지점 14점": None},
+                ]).round(3), hide_index=True, use_container_width=True)
+                cap(f"표: 묶음 교차검증 RMSE(log). 논문 지점 하나 또는 양경 2014 구역 하나(16점 통째로)씩 빼고 나머지 "
+                    f"{pp['CV_JH_GROUPS']:.0f}-1개 묶음으로 맞춘 뒤 뺀 것을 예측했다. RMSE 0.57이면 대략 1.8배 안팎의 오차. "
+                    "숲을 넣으면 오차가 줄고, 실측 잔차를 크리깅으로 번지게 하면 오히려 커져 지도에는 넣지 않았다. "
+                    "양경 2014 시료는 구역 안 개별 위치를 몰라 구역 중심에 두었다(값은 Fig.3 막대에서 읽음). "
+                    "위치는 논문 지점도를 기준점 4~5개(굴뚝·언덕 정상·해안선·도로 교차)로 맞춰 읽은 근사값(수십 m~100 m 오차).")
+            with st.expander("배출원 모형 비교: 굴뚝 하나 vs 공장 시설별 배출원"):
+                cmp_ = src_mod.load_compare()
+                show = cmp_.assign(bg_mode=lambda d: d["bg_mode"].map({"fit": "맞춤", "fixed_5": "5 고정(민감도)",
+                                                                      "fixed_10": "10 고정(민감도)"}).fillna("—"))
+                st.dataframe(show.rename(columns={"label": "모형", "bg_mode": "배경", "cv_rmse_log": "교차검증 RMSE(log)",
+                                                  "bg_mgkg": "배경(mg/kg)", "area_gt25_ha": "기준 초과 면적(ha)",
+                                                  "q_by_group": "배출원별 세기(맞춤값)", "ground_L_m": "시설 거리 척도(m)",
+                                                  "ground_b": "시설 감소 지수"})[
+                                 ["모형", "배경", "교차검증 RMSE(log)", "기준 초과 면적(ha)", "배경(mg/kg)",
+                                  "배출원별 세기(맞춤값)", "시설 거리 척도(m)", "시설 감소 지수"]],
+                             hide_index=True, use_container_width=True)
+                cap("모든 모형의 교차검증 오차가 0.51~0.55로 비슷하고, 기준 초과 면적도 370~390 ha로 지금 지도(356 ha)와 "
+                    "크게 다르지 않다. 공장 가까이 몰리는 좁은 모양(거리 척도 50~200 m)은 오차가 커서 고르지 않았고, 시설에도 "
+                    "넓게 퍼지는 모양(800 m)이 골라졌다. 굴뚝과 원광 야적장은 둘 다 굴뚝 동쪽 700 m 안에 있어 실측으로는 "
+                    "구분되지 않는다(배경 값에 따라 세기가 한쪽으로 몰림). 이유: 실측 110점이 모두 굴뚝 북~북동쪽 0.5~2.7 km에 "
+                    "있고 그 범위에서 농도가 거의 줄지 않는다(2 km 넘는 곳도 44~192 mg/kg). 공장 500 m 안쪽과 남·서쪽은 실측이 "
+                    "없어 그곳의 지도는 모형이 넘겨짚은 값이다. 배경 5·10 고정은 출처 없는 민감도 값. "
+                    "계산: scripts/fit_sources.py, lib/sources.py")
 
 # ---------------- ② 공법별 기준 달성 ----------------
 elif page == "② 공법별 기준 달성":
@@ -391,7 +471,7 @@ elif page == "④ 원가·공기·입찰가":
         cap(f"세척 {mp.loc['WASH_RATE', 'low']:g}~{mp.loc['WASH_RATE', 'high']:g} t/hr·기 × {wash_units}기, "
                    f"안정화 {mp.loc['STAB_RATE', 'low']:g}~{mp.loc['STAB_RATE', 'high']:g} t/hr·조 × {stab_units}조 "
                    f"(FRTR), 반출 {D['DISP_RATE_T_HR']:g} t/hr·조 × {disp_units}조(가정), 하루 {D['HOURS_PER_DAY']:g}시간 · "
-                   f"월 {D['DAYS_PER_MONTH']:g}일(FRTR 운전 가정). 참고: 장항 비매입구역 실적은 3개 공구가 20만 6,172 m³를 "
+                   f"월 {D['DAYS_PER_MONTH']:g}일 (하루 8시간은 근로기준법·표준품셈, 월 가동일은 FRTR 운전 가정). 참고: 장항 비매입구역 실적은 3개 공구가 20만 6,172 m³를 "
                    "37개월에 정화했습니다(환경부·한국환경공단 보도자료).")
 
     st.markdown('<div class="q" style="font-size:1.05rem">입찰가를 바꾸면 손실 확률은?</div>', unsafe_allow_html=True)
@@ -475,7 +555,7 @@ elif page == "⑤ 공사 중 유출수":
                "실제로 물이 고이는 습지·저지대는 그대로 지나간다고 계산되는 한계가 있습니다(코드 리뷰 지적 사항).")
 
 # ---------------- ⑥ 근거·가정 ----------------
-else:
+elif page == "⑥ 근거·가정":
     st.markdown(ui.question("이 화면의 숫자는 어디서 왔나?",
                             "모든 계수를 출처 확인(sourced)과 가정(assumption)으로 나눴습니다. 자세한 출처·인용·한계는 "
                             "docs/DATA_PROVENANCE.md에 있습니다."), unsafe_allow_html=True)
@@ -491,7 +571,12 @@ else:
                           ("가정값", f"{n_all - n_src}", "개", "사이드바에서 바꿀 수 있는 값 포함"),
                           ("다루는 오염물질", "비소", "", "Cd·Pb·Cu는 효율 범위 자료 부족으로 범위 밖")]),
                 unsafe_allow_html=True)
-    t1, t2, t3, t4, t5 = st.tabs(["공법 효율 범위", "단가", "일반 계수·가정", "국내 비용 참고", "수치 검증 기록"])
+    t1, t2, t3, t6, t4, t5 = st.tabs(["공법 효율 범위", "단가", "일반 계수·가정", "공정 시뮬레이션 계수", "국내 비용 참고",
+                                      "수치 검증 기록"])
+    with t6:
+        st.dataframe(ps.load_table(), hide_index=True, use_container_width=True)
+        cap("⑦ 화면의 계수. 일강수는 Open-Meteo 과거 기상 API(ERA5 재분석, CC BY 4.0) 장항 1995~2024년 "
+            "(data/v2/rain_daily_janghang.csv, scripts/fetch_weather.py).")
     with t1:
         st.dataframe(mp.reset_index(), hide_index=True, use_container_width=True)
     with t2:
@@ -509,3 +594,352 @@ else:
         st.dataframe(claim_board(), hide_index=True, use_container_width=True)
     cap("지도 배경: EOxCloudless(Sentinel-2 2020, 비상업 CC BY-NC-SA 4.0) · 지형: AWS Terrain Tiles · 참고 지물: "
                "OpenStreetMap · 우려기준: 토양환경보전법 시행규칙 별표3. v1 대시보드는 app_v1.py.")
+
+# ---------------- ⑦ 공정 시뮬레이션 ----------------
+elif page == "⑦ 공정 시뮬레이션":
+    st.markdown(ui.question("이 계획대로 하면 언제, 얼마나 정화되나?",
+                            "굴착 → 야적 → 세척 → 되메움·반출, 그리고 제자리 안정화(혼합 → 양생 → 검증 시험 → 재처리)를 하루씩 "
+                            "따라가고, 식물정화(고사리를 해마다 심고 거둠)는 해 단위로 따라갑니다. 장항 30년 일강수(ERA5)와 "
+                            "야적장·반출 용량 한계를 넣어, 착공 몇 개월째에 어느 블록(50 m)이 정화·되메움·식재·식생 정착까지 "
+                            "끝나는지 반복 계산합니다."),
+            unsafe_allow_html=True)
+    PP = ps.load_params()
+    KIND = {"clean": "정화 완료", "backfill": "되메움·정지 완료", "plant": "식재 완료", "established": "식생 정착",
+            "active": "공사 중"}
+    prev = st.session_state.get("best_combo") or {}
+    with st.form("proc_form"):
+        st.markdown("**공정 계획 (가정값 · 바꾼 뒤 '계산'을 누르세요)**")
+        cols = st.columns(len(ACTIVE) + 1)
+        combo = {}
+        for col, z in zip(cols, ACTIVE):
+            m0 = prev.get(z.zone_id, "D")
+            m0 = m0 if m0 in ps.SUPPORTED else "D"
+            combo[z.zone_id] = col.selectbox(z.name, ps.SUPPORTED, index=ps.SUPPORTED.index(m0),
+                                             format_func=METHOD_NAMES.get, key=f"p_{z.zone_id}")
+        order = cols[-1].selectbox("굴착 순서", list(ps.ORDERS), format_func=ps.ORDERS.get)
+        a, b, c, d = st.columns(4)
+        start_month = a.selectbox("착공 월", list(range(1, 13)), index=int(PP["START_MONTH"]) - 1,
+                                  format_func=lambda m: f"{m}월")
+        exc_units = b.number_input("굴착 장비 조 수", 1, 30, int(PP["EXC_UNITS"]),
+                                   help=f"1조 {PP['EXC_RATE_T_HR']:g} t/hr (출처 없는 가정값). 세척·반출 공법 흙을 모두 판다")
+        stock_cap = c.number_input("야적장 용량 (m³)", 1000, 500000, int(PP["STOCKPILE_CAP_M3"]), 1000,
+                                   help="세척 대기 흙. 차면 세척 공법 흙의 굴착을 멈춘다")
+        queue_cap = d.number_input("반출 대기장 용량 (m³)", 500, 200000, int(PP["QUEUE_CAP_M3"]), 500,
+                                   help="반출 공법 흙과 세척 불합격 흙. 차면 반출 공법 흙의 굴착과 세척이 멈춘다")
+        a, b, c, d = st.columns(4)
+        haul_cap = a.number_input("하루 반출 상한 (t)", 100, 50000, int(PP["HAUL_DAY_CAP_T"]), 100,
+                                  help="도로·민원·처리장 반입 한도. 장비 능력(사이드바 반출 장비 조 수)과 이 값 중 작은 쪽")
+        rain_mm = b.slider("굴착·운반 중단 일강수 (mm)", 1, 50, int(PP["RAIN_STOP_MM"]),
+                           help="이 값 이상 비가 온 날은 굴착·운반을 멈춘다. 세척 플랜트는 계속 돈다(지붕 가정)")
+        batch_sd = c.slider("세척률 배치 흔들림 (%p)", 0, 15, int(PP["WASH_BATCH_SD"]),
+                            help="회차마다 뽑은 현장 평균 세척률 주위로 날마다 흔들리는 크기(표준편차). 근거 없는 가정")
+        n_runs = d.select_slider("반복 횟수", [100, 300, 500], value=int(PP["SIM_RUNS"]))
+        st.markdown("**안정화(B) 구역이 있을 때만 쓰는 값 (가정)**")
+        a, b, c, d = st.columns(4)
+        cure = a.number_input("양생 기간 (일)", 0, 180, int(PP["STAB_CURE_DAYS"]),
+                              help=f"섞은 뒤 시료를 뜰 때까지. 시험 결과까지 {PP['STAB_TEST_DAYS']:g}일이 더 걸린다고 가정")
+        target = b.slider("검증 합격선 (저감률 %)", 0, 90, int(PP["STAB_TARGET_RED"]),
+                          help="블록의 생물학적접근성 비소 저감률이 이 값 이상이면 합격. 법정 기준이 아니라 위해성평가로 정할 "
+                               "목표를 가정한 값. 문헌 저감률 범위는 29~86%")
+        stab_sd = c.slider("블록별 저감률 흔들림 (%p)", 0, 30, int(PP["STAB_BATCH_SD"]),
+                           help="회차마다 뽑은 현장 평균 저감률 주위로 블록마다 흔들리는 크기(표준편차). 근거 없는 가정")
+        retry = d.number_input("재처리 최대 횟수", 0, 5, int(PP["STAB_MAX_RETRY"]),
+                               help="불합격 블록을 다시 섞는 횟수 한도(같은 단가). 넘기면 아래 설정에 따라 굴착·반출로 바꾸거나 "
+                                    "'다른 공법 필요'로 센다")
+        to_disp = st.toggle("재처리 한도를 넘긴 안정화 블록은 굴착·반출로 바꾸기 (세척·반출 공법 흙을 다 처리한 뒤, 가정)",
+                            value=bool(PP["STAB_FAIL_TO_DISP"]))
+        st.markdown("**식물정화(C) 구역이 있을 때만 쓰는 값 (가정)**")
+        a, b, c = st.columns(3)
+        ps_, pe_ = int(PP["PHYTO_PLANT_START"]), int(PP["PHYTO_PLANT_END"])
+        crew = a.number_input("식재 인원 (명)", 1, 5000, int(PP["PHYTO_CREW"]), 1,
+                              help=f"1 ha를 고르고 심는 데 {PP['PHYTO_LABOR_MD_HA']:g}인·일 (표준품셈 식재면 고르기 + 초화류 식재 "
+                                   f"보통, 5본/m²). 식재 기간({ps_ // 100}/{ps_ % 100}~{pe_ // 100}/{pe_ % 100}) 안에 못 심은 블록은 "
+                                   "그해를 건너뛴다")
+        prep = crew / PP["PHYTO_LABOR_MD_HA"]
+        replant = b.toggle("해마다 다시 심기 (노지 월동 생존율 10% 미만)", value=bool(PP["PHYTO_REPLANT"]),
+                           help="끄면 월동 시설이 있다고 보고 한 번 심은 블록은 해마다 한 해 내내 자란다")
+        veg_m = c.number_input("식생 정착까지 (개월, 식재 후)", 0, 120, int(PP["VEG_ESTABLISH_MONTHS"]),
+                               help="이 기간이 지나면 '식생 정착'으로 본다. 피복률은 계산하지 않음")
+        a, b = st.columns([1, 3])
+        bf_units = a.number_input("되메움·다짐 조 수", 1, 30, int(PP["BACKFILL_UNITS"]),
+                                  help=f"1조 하루 {PP['BACKFILL_M3_DAY']:g} m³ (표준품셈 3-4-7 대형장비). 정화가 끝난 블록이 끝난 "
+                                       "순서대로 줄을 선다. 조 수는 가정")
+        cold_on = b.toggle(f"한파 중단 (일최저기온 {PP['COLD_STOP_C']:g}°C 이하인 날 모든 작업 중단, 공동주택 가이드라인 토목 기준)",
+                           value=bool(PP["COLD_STOP_ON"]))
+        st.form_submit_button("계산", type="primary")
+    pv = {**PP, "START_MONTH": start_month, "EXC_UNITS": exc_units, "STOCKPILE_CAP_M3": stock_cap,
+          "QUEUE_CAP_M3": queue_cap, "HAUL_DAY_CAP_T": haul_cap, "RAIN_STOP_MM": rain_mm, "WASH_BATCH_SD": batch_sd,
+          "COLD_STOP_ON": int(cold_on), "STAB_CURE_DAYS": cure, "STAB_TARGET_RED": target, "STAB_BATCH_SD": stab_sd,
+          "STAB_MAX_RETRY": retry, "STAB_FAIL_TO_DISP": int(to_disp), "PHYTO_CREW": crew,
+          "BACKFILL_UNITS": bf_units,
+          "PHYTO_REPLANT": int(replant), "VEG_ESTABLISH_MONTHS": veg_m}
+    res = process_run(tuple(sorted(combo.items())), order, tuple(sorted(pv.items())), tuple(sorted(OPTS.items())),
+                      n_runs, conc_src, depth)
+    if res is None:
+        st.warning("처리할 구역이 없습니다.")
+        st.stop()
+    units = res["units"]
+    mo = res["months"]
+    unfinished = float(np.isnan(mo).mean())
+    on_time = float((res["late_days"] <= 0).mean())
+    static = est.simulate(zones, combo, mp, costs, general, OPTS, n=1000)
+    rain_days, work_days = res["counts"]["rain"], res["counts"]["work"]
+    st.markdown(ui.cards([
+        ("준공 중앙값 (10~90%)", f"{np.nanmedian(mo):,.1f}" if unfinished < 0.5 else "상한 초과", "개월",
+         f"{np.nanquantile(mo, .1):,.1f} ~ {np.nanquantile(mo, .9):,.1f}개월 · {start_month}월 착공 · 되메움·정지까지"
+         if unfinished < 1 else f"{PP['MAX_YEARS']:g}년 안에 못 끝남"),
+        ("기한 안 준공 확률", f"{on_time:.0%}", "", f"기한 {deadline}개월 (사이드바)"),
+        ("정적 계산 공기 (비교)", f"{np.median(static['months']):,.1f}", "개월", "물량 ÷ 속도 · 날씨·용량 제한 없음 · ④ 화면"),
+        ("비로 굴착·운반·혼합을 멈춘 작업일", f"{np.median(rain_days):,.0f}", "일",
+         f"작업일의 {np.median(rain_days / np.maximum(work_days, 1)):.0%} (회차 중앙값)"),
+    ]), unsafe_allow_html=True)
+    isb = units.method == "B"
+    if isb.any():
+        a_b = units.area_ha[isb]
+        fail_share = res["failed"][:, isb] @ a_b / a_b.sum()
+        retried = (res["passes"][:, isb] > 1) @ a_b / a_b.sum()
+        st.markdown(ui.cards([
+            ("안정화 면적", f"{a_b.sum():,.0f}", "ha", f"블록 {isb.sum():,}개 · 장비 {OPTS['STAB_UNITS']}조 · 하루 "
+             f"{np.median(res['caps']['stab_day']):,.0f} t(중앙값)"),
+            ("다시 섞은 면적 (중앙값)", f"{np.median(retried):.0%}", "", f"합격선 저감률 {target}% · 문헌 범위 29~86%"),
+            ("재처리 한도를 넘긴 회차", f"{(fail_share > 0).mean():.0%}", "",
+             f"그런 회차에서 미달 면적 중앙값 {np.median(fail_share[fail_share > 0]) if (fail_share > 0).any() else 0:.0%} · "
+             + ("굴착·반출로 전환" if to_disp else "다른 공법 필요, 준공 계산에서 뺌")),
+            ("총농도 기준", "미달" if not OPTS["RISK_BASED_OK"] else "위해성 목표", "",
+             "안정화는 총농도를 줄이지 않음 · 사이드바 '위해성평가 기반 정화목표 승인'" + (" 꺼짐" if not OPTS["RISK_BASED_OK"]
+                                                                          else " 켜짐")),
+        ]), unsafe_allow_html=True)
+        if not OPTS["RISK_BASED_OK"]:
+            st.warning("위해성평가 기반 정화목표 승인이 꺼져 있습니다. 이 화면은 안정화 블록이 검증 시험을 통과하면 '정화 완료'로 "
+                       "그리지만, 총농도는 그대로라 토양오염우려기준으로는 미달입니다(③·④ 화면의 기준 달성 확률과 같은 판단).")
+    isc = units.method == "C"
+    if isc.any():
+        a_c = units.area_ha[isc]
+        cl_c = res["clean"][:, isc]
+        yrs_all = np.where(np.isnan(cl_c).any(axis=1), np.nan, np.max(np.nan_to_num(cl_c), axis=1) / 365.25)
+        share = {y: (cl_c <= y * 365.25) @ a_c / a_c.sum() for y in (5, 15, 30, 50, 100)}
+        done_p = float(np.isfinite(yrs_all).mean())
+        st.markdown(ui.cards([
+            ("식물정화 면적", f"{a_c.sum():,.0f}", "ha", f"블록 {isc.sum():,}개 · 식재 {crew:,}명 = 하루 {prep:.2f} ha"),
+            ("15년 안에 기준 도달 (중앙값)", f"{np.median(share[15]):.0%}", "",
+             f"30년 {np.median(share[30]):.0%} · 50년 {np.median(share[50]):.0%} · 100년 {np.median(share[100]):.0%}"),
+            ("모든 블록이 끝나는 해 (중앙값)",
+             f"{np.nanmedian(yrs_all):,.0f}" if done_p >= 0.5 else f"{PP['PHYTO_MAX_YEARS']:g}+", "년",
+             f"{PP['PHYTO_MAX_YEARS']:g}년 안에 다 끝나는 회차 {done_p:.0%} · 정적 계산은 구역 최고 농도 기준"),
+            ("다시 심은 면적 (누계 중앙값)", f"{np.median(res['replant_ha']):,.0f}", "ha",
+             "다시 심는 비용은 단가에 없어 원가에 넣지 않음" if replant else "월동 시설 가정 (다시 심지 않음)"),
+        ]), unsafe_allow_html=True)
+        st.info("식물정화는 블록에서 가장 진한 칸이 기준까지 내려가야 끝납니다. 고사리 제거량(0.35~5 kg/ha·년)이 작아 수십 년 "
+                "이상 걸리는 블록이 많고, 식재 조가 봄 식재 기간 안에 다 못 심으면 늦게 심은 블록은 그해 덜 자라거나 건너뜁니다. "
+                "식물정화 블록이 하나라도 시뮬레이션 상한(15년) 안에 끝나지 않으면 준공 시점은 '상한 초과'로 나옵니다.")
+    if unfinished > 0:
+        st.warning(f"{unfinished:.0%}의 회차가 시뮬레이션 상한({PP['MAX_YEARS']:g}년) 안에 끝나지 않았습니다. "
+                   "장비를 늘리거나 용량 한계를 풀어 보세요" + (" (식물정화 구역이 있으면 대개 그 구역 때문입니다)." if isc.any() else "."))
+
+    t1, t2, t3, t4, t5, t6 = st.tabs(["진행 지도", "면적 곡선", "준공 시점 분포", "병목", "기성(사업비)·지체상금",
+                                      "정적 대 동적"])
+    ar = res["areas"]
+    max_m = int(ar["month"].iloc[-1])
+    with t1:
+        c1, c2 = st.columns([1.2, 2])
+        kind = c1.radio("보기", list(KIND), format_func=KIND.get, horizontal=True, key="proc_kind")
+        month = c2.slider("착공 후 개월", 0, max_m, min(int(np.nanmedian(mo) // 2) if unfinished < 1 else 12, max_m),
+                          key="proc_month")
+        dd = month * ps.DAYS_PER_MONTH_CAL
+        if kind == "active":
+            prob = (((res["exc_start"] <= dd) & ~(res["backfill"] <= dd))
+                    | ((res["phyto_start"] <= dd) & ~(res["clean"] <= dd))).mean(axis=0)
+            rgb = {1: (71, 85, 105), 2: (254, 215, 170), 3: (251, 146, 60), 4: (234, 88, 12), 5: (154, 52, 18)}
+        else:
+            prob = ps.unit_probability(res, kind, month)
+            rgb = {1: (71, 85, 105), 2: (204, 251, 241), 3: (94, 234, 212), 4: (20, 184, 166), 5: (15, 118, 110)}
+        bins = np.digitize(prob, [1e-9, 0.25, 0.5, 0.75]) + 1        # 0 → 1, (0, .25) → 2, … , ≥ .75 → 5
+        grid = np.nan_to_num(ps.paint(units, bins, conc.shape), nan=0).astype(int)
+        left, right = st.columns([3.2, 1.4])
+        with left:
+            layers = list(base_layers) + [raster.bitmap(raster.class_image_url(grid, rgb, alpha=215), lats, lons,
+                                                        "proc")] + maps.landmarks()
+            st.pydeck_chart(maps.deck(layers, maps.VIEW_2D), height=520)
+            st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
+            names = ["0% (아직)" if kind != "active" else "0% (공사·식물정화 중 아님)", "0~25%", "25~50%", "50~75%",
+                     "75% 이상"]
+            st.markdown(maps.legend_html([(f"{KIND[kind]} 확률 {n}", list(rgb[k])) for k, n in enumerate(names, 1)]),
+                        unsafe_allow_html=True)
+        with right:
+            row = ar.iloc[min(month, max_m)]
+            st.markdown(ui.cards([
+                (f"{month}개월째 정화 완료", f"{row['clean_p50']:,.0f}", "ha",
+                 f"10~90%: {row['clean_p10']:,.0f} ~ {row['clean_p90']:,.0f} · 전체 {units.area_ha.sum():,.0f} ha"),
+                ("식재 완료", f"{row['planted_p50']:,.0f}", "ha",
+                 f"10~90%: {row['planted_p10']:,.0f} ~ {row['planted_p90']:,.0f}"),
+                ("공사 중 (파헤친 땅)", f"{row['disturbed_p50']:,.0f}", "ha",
+                 f"10~90%: {row['disturbed_p10']:,.0f} ~ {row['disturbed_p90']:,.0f}"),
+                ("식생 정착", f"{row['established_p50']:,.0f}", "ha",
+                 f"식재 후 {veg_m}개월 · 10~90%: {row['established_p10']:,.0f} ~ {row['established_p90']:,.0f}"),
+            ] + ([("식물정화 중", f"{row['phyto_p50']:,.0f}", "ha",
+                   f"10~90%: {row['phyto_p10']:,.0f} ~ {row['phyto_p90']:,.0f}")] if isc.any() else []),
+                cols=1), unsafe_allow_html=True)
+        cap(f"블록 = 50 m 칸 안에서 같은 구역인 10 m 칸들 ({units.n:,}개). 색은 {res['runs']}회 반복 중 그 개월째까지 "
+            f"'{KIND[kind]}'였던 비율. 정화 완료 = 블록 흙을 모두 파서 세척 합격토는 되메우고 불합격토는 반출까지 끝남 "
+            f"(안정화 블록은 섞은 뒤 양생 {cure}일 + 시험 {PP['STAB_TEST_DAYS']:g}일 뒤 합격 판정). "
+            f"식물정화 블록은 그 블록의 가장 진한 칸이 기준까지 내려간 해의 수확일. 식생 정착 = 식재 후 {veg_m}개월(가정). "
+            f"되메움·정지(안정화는 복토·정지, 식물정화는 없음)는 정화가 끝난 순서대로 {bf_units}조 × 하루 "
+            f"{PP['BACKFILL_M3_DAY']:g} m³(표준품셈), 식재는 그다음 표준시방서 식재 적기(중부 봄 3/10~5/20·가을 10/1~11/30) "
+            f"(조 수·서천 지역 구분은 가정). 굴착 순서: {ps.ORDERS[order]}.")
+    with t2:
+        fig = go.Figure()
+        traces = [("disturbed", "공사 중 (파헤친 땅)", "#fb923c"), ("clean", "정화 완료", "#2dd4bf"),
+                  ("planted", "식재 완료", "#4ade80"), ("established", "식생 정착", "#a3e635")]
+        if isc.any():
+            traces.append(("phyto", "식물정화 중", "#c084fc"))
+        for key, name, color in traces:
+            fig.add_trace(go.Scatter(x=ar["month"], y=ar[f"{key}_p90"], line=dict(width=0), showlegend=False,
+                                     hoverinfo="skip"))
+            fig.add_trace(go.Scatter(x=ar["month"], y=ar[f"{key}_p10"], fill="tonexty", line=dict(width=0),
+                                     fillcolor=color + "33", showlegend=False, hoverinfo="skip"))
+            fig.add_trace(go.Scatter(x=ar["month"], y=ar[f"{key}_p50"], name=name, line=dict(color=color, width=3),
+                                     hovertemplate="%{x}개월째 %{y:,.0f} ha<extra>" + name + "</extra>"))
+        fig.add_vline(x=deadline, line=dict(color="#f87171", dash="dash"), annotation_text=f"기한 {deadline}개월")
+        fig.update_layout(height=400, xaxis_title="착공 후 개월", yaxis_title="면적 (ha)",
+                          legend=dict(orientation="h", y=-0.2),
+                          title=dict(text="착공 후 개월째마다 면적 (선 = 중앙값, 띠 = 10~90%)", font=dict(size=14)))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        cap(f"공사 중 면적은 굴착(안정화는 혼합)을 시작한 블록 중 아직 되메움·정지가 끝나지 않은 면적입니다. 식생 정착은 식재 후 "
+            f"{veg_m}개월로 놓은 가정이며 피복률과 생태 품질을 계산한 값이 아닙니다. 곡선은 시뮬레이션 상한({PP['MAX_YEARS']:g}년)"
+            "까지 그립니다.")
+    with t3:
+        fig = go.Figure(go.Histogram(x=mo[~np.isnan(mo)], nbinsx=40, marker_color="#a78bfa", opacity=.85,
+                                     name="준공 시점"))
+        fig.add_vline(x=deadline, line=dict(color="#f87171", dash="dash"), annotation_text=f"기한 {deadline}개월")
+        fig.add_vline(x=float(np.median(static["months"])), line=dict(color="#e2e8f0", dash="dot"),
+                      annotation_text="정적 계산 중앙값", annotation_position="bottom right")
+        fig.update_layout(height=360, xaxis_title="착공 후 준공까지 (개월, 되메움·정지 완료 기준)",
+                          yaxis_title="반복 횟수", showlegend=False)
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        q = np.nanquantile(mo, [.1, .5, .8, .9]) if unfinished < 1 else [np.nan] * 4
+        st.dataframe(pd.DataFrame([{"P10": q[0], "P50 (중앙값)": q[1], "P80": q[2], "P90": q[3],
+                                    "기한 안 준공 확률": f"{on_time:.0%}", "상한 안 미완료": f"{unfinished:.0%}"}]).round(1),
+                     hide_index=True, use_container_width=True)
+        cap("계약 공기를 정할 때 P80(10번 중 8번은 그 안에 끝나는 기간)을 쓰는 방식을 생각할 수 있습니다. 정적 계산과 다른 "
+            "이유: 비 오는 날 굴착·운반 중단, 공휴일, 야적장·반출 대기장 용량, 굴착 장비를 세척·반출 공법이 함께 씀(정적 계산은 "
+            "공법마다 장비가 따로 있어 동시에 진행한다고 봄), 착수 후 되메움·정지 기간.")
+    with t4:
+        bd = OPTS["SOIL_BD"]
+        fig = go.Figure()
+        for key, name, color, capv in (("stock", "야적장 (세척 대기)", "#fbbf24", stock_cap),
+                                       ("queue", "반출 대기장", "#f472b6", queue_cap)):
+            qd = res["q"][key]
+            fig.add_trace(go.Scatter(x=qd["month"], y=qd["p50"] / bd, name=name, line=dict(color=color, width=3)))
+            fig.add_hline(y=capv, line=dict(color=color, dash="dot"), annotation_text=f"{name} 용량")
+        fig.update_layout(height=340, xaxis_title="착공 후 개월 (그달 첫날 값)", yaxis_title="쌓인 흙 (m³, 중앙값)",
+                          legend=dict(orientation="h", y=-0.25))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        cnt = res["counts"]
+        bars = {"비로 굴착·운반 중단": cnt["rain"], "야적장이 차서 굴착 대기": cnt["exc_full"],
+                "반출 대기장이 차서 세척 멈춤": cnt["plant_blocked"], "야적장이 비어 세척 플랜트 대기": cnt["plant_starved"]}
+        fig = go.Figure(go.Bar(x=[float(np.median(v)) for v in bars.values()], y=list(bars), orientation="h",
+                               marker_color=["#60a5fa", "#fbbf24", "#f472b6", "#94a3b8"],
+                               text=[f"{np.median(v):,.0f}일" for v in bars.values()], textposition="outside"))
+        fig.update_layout(height=260, xaxis_title="작업일 수 (회차 중앙값)", margin=dict(l=10, r=40))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        cap(f"하루 능력: 굴착 {res['caps']['exc_day']:,.0f} t · 세척 {np.median(res['caps']['wash_day']):,.0f} t(중앙값) · "
+            f"반출 {res['caps']['haul_day']:,.0f} t · 안정화 혼합 {np.median(res['caps']['stab_day']):,.0f} t(중앙값, 굴착 장비와 "
+            "따로 움직임). 비로 멈춘 날은 착수 뒤 준공까지 센 값. 가장 느린 공정 앞에서 흙이 쌓이고, 그 뒤 공정은 놉니다. "
+            "'야적장이 차서 굴착 대기'가 크면 세척 플랜트가 병목, '세척 플랜트 대기'가 크면 굴착이 병목입니다.")
+    with t5:
+        qc = res["q"]["cost"]
+        g = 1 + OPTS["GA_RATE"]
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=qc["month"], y=qc["p90"] * g / 1e8, line=dict(width=0), showlegend=False,
+                                 hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=qc["month"], y=qc["p10"] * g / 1e8, fill="tonexty", line=dict(width=0),
+                                 fillcolor="rgba(45,212,191,.2)", showlegend=False, hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=qc["month"], y=qc["p50"] * g / 1e8, name="누적 사업비",
+                                 line=dict(color="#2dd4bf", width=3)))
+        fig.update_layout(height=340, xaxis_title="착공 후 개월", yaxis_title="누적 사업비 (억 원, 일반관리비 포함)",
+                          showlegend=False)
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        cc = res["curves"]["cost"] * g
+        yd = np.minimum(np.round(np.arange(0, max_m / 12 + 2) * 365.25).astype(int), cc.shape[1] - 1)
+        yearly = np.diff(cc[:, yd], axis=1)
+        keep = yearly.max(axis=0) > 0
+        st.dataframe(pd.DataFrame({"착공 후": [f"{k + 1}년차" for k in range(yearly.shape[1])],
+                                   "P10(억)": np.quantile(yearly, .1, axis=0) / 1e8,
+                                   "중앙값(억)": np.median(yearly, axis=0) / 1e8,
+                                   "P90(억)": np.quantile(yearly, .9, axis=0) / 1e8})[keep].round(0),
+                     hide_index=True, use_container_width=True)
+        st.markdown("**지체상금과 장비 대기 비용 (계약금액을 넣으면 손실 확률을 계산)**")
+        a, b = st.columns(2)
+        bid_eok = a.number_input("계약금액 (억 원)", 1, 1000000, int(round(np.median(static["cost"]) / 1e8 * 1.1)),
+                                 help="기본값은 정적 원가 중앙값 × 1.1 (임의 시작값). ④ 화면의 입찰가와 같은 뜻")
+        standby_man = b.number_input("장비 대기 비용 (만 원/조·일)", 0, 10000, 0,
+                                     help="야적장이 차서 굴착 장비가 서 있거나, 반출 대기장이 차거나 흙이 없어 세척 플랜트가 서 "
+                                          "있는 날에 매기는 비용. 근거를 찾기 전이라 기본값 0. 비로 쉬는 날은 넣지 않음")
+        bid_won = bid_eok * 1e8
+        late_m = np.where(np.isnan(res["late_days"]), np.inf, res["late_days"]) / bidm.DAYS_PER_MONTH
+        pen = bidm.penalty(bid_won, late_m, OPTS["DELAY_RATE_PER_DAY"], OPTS["DELAY_CAP"])
+        idle = (res["counts"]["exc_full"] * exc_units
+                + (res["counts"]["plant_blocked"] + res["counts"]["plant_starved"]) * OPTS["WASH_UNITS"])
+        standby = idle * standby_man * 1e4
+        profit = bid_won - res["cost"] - pen - standby
+        st.markdown(ui.cards([
+            ("지체상금 (중앙값)", f"{np.median(pen) / 1e8:,.0f}", "억", f"P90 {np.quantile(pen, .9) / 1e8:,.0f}억 · 하루 "
+             f"{OPTS['DELAY_RATE_PER_DAY'] * 1000:g}/1000, 상한 {OPTS['DELAY_CAP']:.0%} (국가계약법)"),
+            ("장비 대기 (조·일, 중앙값)", f"{np.median(idle):,.0f}", "조·일",
+             f"비용 중앙값 {np.median(standby) / 1e8:,.1f}억 (단가 {standby_man:,}만 원)"),
+            ("손실 확률", f"{(profit < 0).mean():.0%}", "", "계약금액 < 원가 + 지체상금 + 대기 비용"),
+            ("기대 이익", f"{profit.mean() / 1e8:,.0f}", "억", "반복 평균"),
+        ]), unsafe_allow_html=True)
+        cap(f"처리한 날에 단가를 쌓았습니다: 세척 = 씻은 물량(m³) × 세척 단가, 반출 = 내보낸 무게(t) × 반출 단가, 안정화 = "
+            f"섞은 물량(m³, 재처리 포함) × 안정화 단가, 식물정화 = 처음 심은 날 면적 × 면적 단가. 상한 안에 못 끝난 회차는 "
+            f"지체상금을 상한까지 매겼습니다. 단가 범위와 "
+            f"기준은 사이드바·④ 화면과 같습니다. 총 사업비 중앙값 {np.median(res['cost']) / 1e8:,.0f}억 "
+            f"(정적 계산 {np.median(static['cost']) / 1e8:,.0f}억). 누적 사업비 곡선과 총 사업비에는 지체상금·장비 대기 비용이 들어 있지 않고, 위 카드에서 따로 계산합니다.")
+    with t6:
+        zname = {z.zone_id: z.name for z in zones}
+        mob_m = OPTS["MOBILIZATION_MONTHS"]
+        rows = []
+        for m in ("D", "F", "B", "C"):
+            sel = units.method == m
+            if not sel.any():
+                continue
+            g = static["groups"].get(m)
+            st_m = float(np.median(g)) + mob_m if g is not None and np.any(g) else np.nan
+            cl = res["clean"][:, sel]
+            dyn = np.where(np.isnan(cl).any(axis=1), np.nan, np.max(np.nan_to_num(cl), axis=1)) / ps.DAYS_PER_MONTH_CAL
+            ok_ = np.isfinite(dyn)
+            rows.append({"공법": METHOD_NAMES[m], "구역": ", ".join(zname[z] for z in dict.fromkeys(units.zone[sel])),
+                         "정적: 공기 (개월, 중앙값)": round(st_m, 1),
+                         "동적: 마지막 블록 정화 완료 (개월, 중앙값)":
+                             round(float(np.median(dyn[ok_])), 1) if ok_.mean() >= 0.5 else "상한 초과",
+                         "동적: P90": round(float(np.quantile(dyn[ok_], .9)), 1) if ok_.mean() >= 0.9 else "상한 초과"})
+        rows.append({"공법": "전체 (준공)", "구역": "",
+                     "정적: 공기 (개월, 중앙값)": round(float(np.median(static["months"])), 1),
+                     "동적: 마지막 블록 정화 완료 (개월, 중앙값)":
+                         round(float(np.nanmedian(mo)), 1) if unfinished < 0.5 else "상한 초과",
+                     "동적: P90": round(float(np.nanquantile(mo, .9)), 1) if unfinished < 0.1 else "상한 초과"})
+        st.dataframe(pd.DataFrame(rows).astype(str), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame([{"": "사업비 중앙값 (억, 일반관리비 포함)",
+                                    "정적": round(float(np.median(static["cost"])) / 1e8),
+                                    "동적": round(float(np.median(res["cost"])) / 1e8)}]),
+                     hide_index=True, use_container_width=True)
+        st.markdown("""
+**두 계산이 다른 이유**
+
+| 항목 | 정적 계산 (②~④ 화면) | 동적 계산 (이 화면) |
+| --- | --- | --- |
+| 시간 | 물량 ÷ 처리 속도 (한 달 = 평균 작업일) | 하루씩: 요일·공휴일·장항 일강수 30년 중 한 해씩 |
+| 장비 | 공법마다 장비가 따로 있어 동시에 진행 | 굴착 장비를 세척·반출 공법이 함께 씀, 안정화·식재 조는 따로 |
+| 중간 저장 | 없음 | 야적장·반출 대기장 용량이 차면 앞 공정이 멈춤 |
+| 세척률 | 회차마다 한 값 | 회차 평균 + 날마다 흔들림 |
+| 안정화 | 혼합 속도만, 기준 달성은 위해성평가 승인 여부 | 혼합 → 양생 → 검증 시험 → 재처리 → (한도 초과 시) 굴착·반출 전환 |
+| 식물정화 | 구역에서 가장 진한 칸 ÷ 연 제거량, 모든 블록 동시에 | 블록별 가장 진한 칸, 식재 조 능력·식재 기간·월동(해마다 다시 심기) |
+| 끝 | 처리 완료 | 되메움·정지 완료 (지도·곡선은 식재·식생 정착까지) |
+""")
+        cap("정적 공기의 공법별 값은 ④ 화면과 같은 계산에 착수·준비 기간을 더한 값입니다. 세척 구역의 정적 공기는 세척만이고, "
+            "세척 불합격토 반출은 반출 줄에 들어 있습니다. 동적 계산은 마지막 블록이 정화 완료된 때까지입니다.")
+    st.markdown('<div class="tip">근거를 찾은 값: 하루 8시간(근로기준법), 비 10 mm 중단(국토부 공사기간 가이드라인 예시), 되메움 '
+                '290 m³/일·조와 식재 인력 205인·일/ha(표준품셈), 식재 적기(표준시방서), 안정화 양생 7일(장항 토양 실험), 식생 정착 '
+                '2년(하자담보기간). 아직 출처 없는 가정: 야적장·반출 대기장 용량, 하루 반출 상한, 세척률 흔들림, 안정화 시험 기간·합격선·'
+                '재처리 한도, 장비·인원 수, 장비 대기 단가. 계수와 출처는 ⑥ 화면 "공정 시뮬레이션 계수" 탭에 있습니다.</div>',
+                unsafe_allow_html=True)

@@ -5,17 +5,22 @@
 
 | 화면 | 내용 |
 | --- | --- |
-| ① 발주 조건 | 구역별 물량·농도 (장항은 비소 추정 지도에서 만든 시연값. 지도는 타코마 실측에서 배운 확산 모양 + 장항 실측 맞춤) |
+| ① 발주 조건 | 구역별 물량·농도 (장항은 비소 추정 지도에서 만든 시연값. 지도는 타코마 실측에서 배운 거리·바람 모양 + 장항 실측 110점·위성 숲 비율로 맞춘 회귀) |
 | ② 공법별 기준 달성 | 세척·식물정화·안정화·반출의 기준 달성 확률 (문헌 효율 범위 × 몬테카를로) |
 | ③ 조합 비교 | 구역 × 공법 64개 조합의 원가·공기·달성 확률 |
 | ④ 원가·공기·입찰가 | 원가 분포, 공정, 입찰가별 손실 확률 (지체상금 포함) |
 | ⑤ 공사 중 유출수 | 제안서 부가 자료 (v1 유출 경로) |
 | ⑥ 근거·가정 | 모든 계수의 출처·가정 여부, 검증 기록 |
+| ⑦ 공정 시뮬레이션 | 굴착 → 야적 → 세척 → 되메움·반출, 제자리 안정화(혼합 → 양생 → 검증 → 재처리 → 실패 시 굴착·반출), 식물정화(해마다 심고 거둠)를 따라가는 몬테카를로 (장항 30년 일강수, 야적장·반출 용량). 착공 몇 개월째에 어느 블록이 정화·되메움·식재·식생 정착까지 끝나는지, 준공 시점 분포, 병목, 연도별 사업비, 지체상금·손실 확률, 정적 대 동적 비교 |
 
 - 모든 수치의 출처·계산·가정: **[docs/DATA_PROVENANCE.md](docs/DATA_PROVENANCE.md)**
 - 계수 원본: `data/v2/*.csv` · 계산: `lib/efficiency.py`, `lib/costing.py`, `lib/schedule.py`, `lib/bid.py`, `lib/estimate.py`
 - 비소 추정 지도: `lib/plume.py`. 계수를 다시 맞추려면 `python scripts/fetch_analog_data.py`(원자료는 `data/external/`, 커밋 안 함) →
+  `python scripts/fetch_landcover.py`(→ `data/v2/landcover_grid.npz`, ESA WorldCover 숲 비율) →
   `python scripts/fit_plume.py`(→ `data/v2/plume_params.csv`, `data/v2/wind_rose.csv`)
+- 시설별 배출원 비교(교수님 피드백 3): `lib/sources.py`, 배출원 후보 `data/v2/janghang_sources.geojson`(항공사진 판독). 다시 계산: `python scripts/fit_sources.py`(→ `data/v2/source_model_compare.csv`, `source_params.csv`)
+- 공정 시뮬레이션: `lib/process_sim.py`, 계수 `data/v2/process_params.csv`. 일강수를 다시 받으려면
+  `python scripts/fetch_weather.py`(→ `data/v2/rain_daily_janghang.csv`, Open-Meteo ERA5)
 - v1 대시보드(재자연화 로드맵)는 `app_v1.py`로 보존: `streamlit run app_v1.py`
 
 ---

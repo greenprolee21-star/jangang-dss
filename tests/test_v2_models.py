@@ -1,5 +1,6 @@
 """v2 견적 엔진 테스트: 물리·회계 규칙이 지켜지는지 본다 (수치 자체가 아니라 관계를 시험한다)."""
 import numpy as np
+import pandas as pd
 
 from lib import bid as bidm
 from lib import costing
@@ -155,13 +156,59 @@ def test_kriging_with_nugget_handles_near_duplicate_samples():
     assert abs(pred[1]) < 1e-9 and abs(var[1] - 0.5) < 1e-9   # 멀리서는 알려진 평균과 전체 분산
 
 
-def test_survey_map_matches_survey_mean_and_points_map_is_higher():
+def test_kriging_handles_samples_at_the_same_location():
+    """양경 2014 구역 시료는 구역 중심 한 곳에 겹쳐 둔다. 너깃을 대각선에만 더해 행렬이 특이해지지 않아야 한다."""
+    p = {"VARIO_NUGGET": 0.3, "VARIO_PSILL": 0.2, "VARIO_RANGE_M": 1000.0}
+    xs, ys, v = np.zeros(4), np.zeros(4), np.array([1.0, 0.0, 2.0, 1.0])
+    pred, _ = plume.krige(xs, ys, v, np.array([0.0]), np.array([0.0]), p, known_mean=0.0)
+    assert 0 < pred[0] < 1.0                            # 평균(1.0) 쪽으로 가되 알려진 평균 0으로 줄어든다
+
+
+def test_yang2014_bars_reproduce_paper_statistics():
+    """Fig.3 막대에서 읽은 96점이 논문 본문·표의 통계와 맞는지 (양경 외 2014 Table 2·3, 본문)."""
+    y = pd.read_csv(plume.V2 / "janghang_yang2014_as.csv")
+    assert y.groupby("ou").size().to_dict() == {"OU1": 16, "OU2": 15, "OU3": 16, "OU4": 16, "OU5": 17, "OU6": 16}
+    assert abs(y["as_mgkg"].mean() - 42.7) < 1.0 and abs(y["as_mgkg"].max() - 169.8) < 1.0
+    assert abs(y.loc[y.ou == "OU6", "as_mgkg"].mean() - 85.9) < 1.0
+    assert abs(y.loc[y.ou != "OU6", "as_mgkg"].mean() - 34.1) < 1.0
+    assert (y.loc[y.ou == "OU6", "as_mgkg"] > 150).sum() == 3     # Table 3: 2지역 대책기준 초과 3점
+
+
+def test_forest_points_fall_in_satellite_forest():
+    """굴뚝 좌표(OSM chimney)와 지점도 읽기가 맞으면, 논문이 숲이라 한 곳은 WorldCover 숲 비율이 높고 논은 낮다."""
+    lats, lons, _ = field.load_grid()
+    m = plume.load_measured()
+    fp = pd.Series(plume.point_forest(m, lats, lons, plume.forest_fraction(lats, lons)), index=m.index)
+    ou = fp.groupby(m["ou"]).mean()
+    assert ou["OU6"] > 0.5 and max(ou[["OU1", "OU2", "OU3", "OU4"]]) < 0.1
+    pid = m.set_index("point_id").index
+    f = pd.Series(fp.values, index=pid)
+    # 기준점 여러 개로 다시 맞춘 뒤(2026-11-26) 숲 지점은 모두 숲에 든다. W-S7·W-S4는 분석 격자 북쪽 밖이라 뺀다
+    assert f[["W-S8", "A-S1", "A-S2", "A-S3", "A-J1", "A-J2", "A-J3"]].min() > 0.5
+    pts = m.set_index("point_id")
+    outside = pts.index[pts["lat"] > lats.max()]
+    assert set(outside) == {"W-S4", "W-S7"}
+
+
+def test_forest_term_is_positive_and_improves_grouped_cv():
     lats, lons, elev = field.load_grid()
     land = elev > hydro.SEA_M
-    LON, LAT = np.meshgrid(lons, lats)
-    _, _, r, _ = plume.polar(LAT, LON, *plume.stack_janghang())
-    near = land & (r <= plume.CAL_RADIUS_M)
-    a = plume.janghang_map(lats, lons, land, "survey")
-    b = plume.janghang_map(lats, lons, land, "points")
-    assert abs(plume.area_mean(a["mu"], a["sd"], near)["mean_mgkg"] - 42.7) < 0.01
-    assert b["level"] > a["level"]
+    a = plume.janghang_map(lats, lons, land, "forest")
+    b = plume.janghang_map(lats, lons, land, "noforest")
+    assert a["fit"]["n"] == 110 and a["fit"]["gamma"] > 0.5 and b["fit"]["gamma"] == 0.0
+    assert a["fit"]["resid_sd"] < b["fit"]["resid_sd"]
+    m = a["measured"]
+    cv = plume.grouped_cv(m, plume.point_forest(m, lats, lons, a["forest"]), plume.load_params(),
+                          plume.load_rose("janghang"), a["stack"])
+    assert cv["groups"] == 20 and cv["forest_rmse_log"] < cv["trend_rmse_log"]
+
+
+def test_figure_georeference_fits_control_points():
+    """논문 지점도 2개는 기준점 4~5개로 닮음 변환을 맞춘다. 기준점 잔차 60 m 이하, 축척은 축척 막대 값과 5% 안."""
+    g = plume.load_gcps()
+    for sid, bar in (("SRC-WOO2010", 4.2194), ("SRC-AHN2017", 5.3571)):
+        t = plume.fit_georef(g[g["source_id"] == sid])
+        assert t["n"] >= 4 and t["resid_m"].max() < 60
+        assert abs(t["m_per_px"] / bar - 1) < 0.05 and abs(t["rotation_deg"]) < 5
+    m = plume.load_measured(include_ou=False)
+    assert (m["georef"].str.startswith("gcp")).all()

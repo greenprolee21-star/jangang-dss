@@ -1,14 +1,17 @@
-"""비교 부지 학습형 비소 지도 (회귀 크리깅).
+"""비교 부지 학습형 비소 지도 (회귀).
 
-장항에는 지점별 공개 실측이 14점뿐이라, 지도 전체의 '모양'은 실측이 촘촘한 비교 부지에서 배운다.
+장항에는 지점별 공개 실측이 많지 않아, 거리·바람에 따른 '모양'은 실측이 촘촘한 비교 부지에서 배운다.
   1) 타코마 ASARCO 구리제련소 주변 실측 구획(약 2만 개)으로 아래 추세식의 기울기를 맞춘다.
        log(농도) = a + b·log(굴뚝 거리 + r0) + β·log(그 방향으로 바람이 부는 상대 빈도)
      이미 굴착한 구획은 '조치기준 이상이었다'는 하한으로 넣는다(중도절단 회귀, Tobit).
      추세를 빼고 남은 차이(잔차)가 거리에 따라 얼마나 닮았는지(베리오그램)도 타코마에서 배운다.
-  2) 장항에는 b·r0·β·베리오그램을 그대로 쓰고, 바람 빈도만 장항 바람으로 바꾼다.
-     농도 수준(절편)은 장항 매입구역 표토 96점 평균(양경 외 2014, 굴뚝 1.5 km 안 42.7 mg/kg)에 맞추고,
-     지점 주변의 국지 차이는 장항 실측 14점의 잔차를 단순 크리깅해 더한다.
-결과는 실측 지도가 아니라 '실측 14점에 맞춘 추정 지도'다. 수치는 모두 이 코드가 계산한다.
+  2) 장항에는 b·r0·β를 그대로 옮기고 바람 빈도만 장항 바람으로 바꾼다. 장항 실측 110점
+     (우상덕 외 2010 8점, 안진성 외 2017 6점, 양경 외 2014 매입구역 6개 구역 96점)으로
+     농도 수준(절편)과 숲 계수 γ를 맞춘다:  log C = 수준 + 추세 + γ·숲비율
+     숲비율은 ESA WorldCover 2021 수목 칸의 비율이다. 숲은 먼지를 붙잡고 흙을 갈아엎지 않아 높게 나온다
+     (양경 외 2014: 송림숲 구역 평균 85.9, 논·밭 구역 34.1 mg/kg).
+  3) 장항 실측 잔차의 크리깅은 묶음 교차검증에서 오차를 줄이지 못해 지도에 더하지 않는다 (grouped_cv).
+결과는 실측 지도가 아니라 '실측 110점에 맞춘 추정 지도'다. 수치는 모두 이 코드가 계산한다.
 """
 import json
 import math
@@ -22,7 +25,7 @@ from scipy.stats import norm
 ROOT = Path(__file__).resolve().parent.parent
 V2 = ROOT / "data" / "v2"
 M_PER_DEG = 111320.0
-# 농도 수준 보정 영역: 굴뚝 반경 1.5 km (양경 외 2014 매입구역 조사 범위, scripts/make_field_data.py와 같음)
+# 요약 지표용 반경: 굴뚝 1.5 km (양경 외 2014 매입구역 범위)
 CAL_RADIUS_M = 1500
 
 
@@ -33,15 +36,63 @@ def stack_janghang() -> tuple[float, float]:
     return lat, lon
 
 
-def load_measured() -> pd.DataFrame:
-    """장항 실측 14점. 위치는 논문 지점도의 픽셀을 축척 막대로 m로 바꿔 기준점(굴뚝·제련소)에서 옮긴다.
-    그림 y축은 아래로 커지므로 북쪽 거리 = (기준 y − 지점 y) × 축척."""
-    m = pd.read_csv(V2 / "janghang_measured_as.csv")
+def load_gcps() -> pd.DataFrame:
+    """논문 지점도의 기준점 (그림 픽셀 ↔ 굴뚝 기준 동·북 거리 m). data/v2/figure_gcps.csv"""
+    return pd.read_csv(V2 / "figure_gcps.csv")
+
+
+def fit_georef(g: pd.DataFrame) -> dict:
+    """기준점으로 닮음 변환(축척·회전·이동, 계수 4개)을 최소제곱으로 맞춘다. 그림 y축은 아래로 커진다.
+    복소수로 쓰면 (동 + i·북) = a·(x − i·y) + b. 반환: a, b, 축척(m/px), 회전(°), 기준점별 잔차(m), 하나 빼기 잔차(m)"""
+    zu = g["fig_x_px"].to_numpy() - 1j * g["fig_y_px"].to_numpy()
+    zm = g["east_m"].to_numpy() + 1j * g["north_m"].to_numpy()
+
+    def solve(u, v):
+        sol, *_ = np.linalg.lstsq(np.column_stack([u, np.ones(len(u))]), v, rcond=None)
+        return sol
+
+    a, b = solve(zu, zm)
+    resid = np.abs(a * zu + b - zm)
+    loo = np.array([abs(np.dot(solve(np.delete(zu, i), np.delete(zm, i)), [zu[i], 1]) - zm[i])
+                    for i in range(len(zu))]) if len(zu) >= 3 else np.full(len(zu), np.nan)
+    return {"a": a, "b": b, "m_per_px": float(abs(a)), "rotation_deg": float(np.degrees(np.angle(a))),
+            "resid_m": resid, "loo_m": loo, "n": len(zu)}
+
+
+def _to_latlon(m: pd.DataFrame) -> pd.DataFrame:
+    """논문 지점도 픽셀 → 위경도.
+    - 기준점 여러 개가 있는 그림(figure_gcps.csv의 source_id): 닮음 변환으로 굴뚝 기준 m를 구해 옮긴다 (2026-11-26)
+    - 없는 그림(양경 2014 구역 등): 축척 막대로 m로 바꿔 기준점(굴뚝·제련소)에서 옮긴다.
+      그림 y축은 아래로 커지므로 북쪽 거리 = (기준 y − 지점 y) × 축척."""
     dx = (m["fig_x_px"] - m["ref_x_px"]) * m["m_per_px"]
     dy = (m["ref_y_px"] - m["fig_y_px"]) * m["m_per_px"]
     m["lat"] = m["ref_lat"] + dy / M_PER_DEG
     m["lon"] = m["ref_lon"] + dx / (M_PER_DEG * np.cos(np.radians(m["ref_lat"])))
+    m["georef"] = "scale_bar"
+    gcps = load_gcps()
+    s_lat, s_lon = stack_janghang()
+    for sid, g in gcps.groupby("source_id"):
+        sel = m["source_id"] == sid
+        if not sel.any():
+            continue
+        t = fit_georef(g)
+        z = t["a"] * (m.loc[sel, "fig_x_px"].to_numpy() - 1j * m.loc[sel, "fig_y_px"].to_numpy()) + t["b"]
+        m.loc[sel, "lat"] = s_lat + z.imag / M_PER_DEG
+        m.loc[sel, "lon"] = s_lon + z.real / (M_PER_DEG * np.cos(np.radians(s_lat)))
+        m.loc[sel, "georef"] = f"gcp{t['n']}"
     return m
+
+
+def load_measured(include_ou: bool = True) -> pd.DataFrame:
+    """장항 실측. 논문 지점 14점(janghang_measured_as.csv)과 양경 외 2014 구역 시료 96점
+    (janghang_yang2014_as.csv: 값은 Fig.3 막대, 위치는 Fig.1 구역 중심 — 구역 안 개별 위치는 미상).
+    ou 열: 구역 시료면 'OU1'~'OU6', 지점 시료면 NaN."""
+    a = pd.read_csv(V2 / "janghang_measured_as.csv")
+    a["ou"] = np.nan
+    if include_ou:
+        b = pd.read_csv(V2 / "janghang_yang2014_as.csv")
+        a = pd.concat([a, b[[c for c in b.columns if c not in ("bar_x_px", "note")]]], ignore_index=True)
+    return _to_latlon(a)
 
 
 def load_params() -> dict:
@@ -132,9 +183,12 @@ def krige(xs, ys, v, xt, yt, p: dict, known_mean: float | None = None):
     xs, ys, v = (np.asarray(a, float) for a in (xs, ys, v))
     xt, yt = np.asarray(xt, float).ravel(), np.asarray(yt, float).ravel()
     n = len(v)
-    K = cov(np.hypot(xs[:, None] - xs[None, :], ys[:, None] - ys[None, :]), p)
-    k = cov(np.hypot(xs[:, None] - xt[None, :], ys[:, None] - yt[None, :]), p)
-    k[:, :] -= np.where(np.hypot(xs[:, None] - xt[None, :], ys[:, None] - yt[None, :]) < 1e-9, p["VARIO_NUGGET"], 0)
+    # 너깃은 '같은 시료'(대각선)에만 더한다. 위치가 같은 서로 다른 시료(양경 2014 구역 대표 위치)는
+    # 공간 상관 부분만 공유하므로 행렬이 특이해지지 않는다.
+    hs = np.hypot(xs[:, None] - xs[None, :], ys[:, None] - ys[None, :])
+    K = p["VARIO_PSILL"] - spherical(hs, 0.0, p["VARIO_PSILL"], p["VARIO_RANGE_M"]) + p["VARIO_NUGGET"] * np.eye(n)
+    hk = np.hypot(xs[:, None] - xt[None, :], ys[:, None] - yt[None, :])
+    k = p["VARIO_PSILL"] - spherical(hk, 0.0, p["VARIO_PSILL"], p["VARIO_RANGE_M"])
     total = p["VARIO_PSILL"] + p["VARIO_NUGGET"]
     if known_mean is not None:
         w = np.linalg.solve(K, k)
@@ -156,82 +210,103 @@ def _grid_xy(lats, lons, stack):
     return polar(LAT, LON, *stack)
 
 
-def predict_grid(lats, lons, land, measured: pd.DataFrame, p: dict, rose: np.ndarray, stack, level: float) -> dict:
-    """장항 격자 예측 (log mg/kg). 농도 수준 level + 추세 + (실측 잔차의 단순 크리깅)."""
-    xp, yp, r_pt, th_pt = polar(measured["lat"], measured["lon"], *stack)
-    resid = np.log(measured["as_mgkg"].to_numpy()) - level - trend(r_pt, dir_weight(rose, th_pt), p)
-    gx, gy, r, th = _grid_xy(lats, lons, stack)
-    t = level + trend(r, dir_weight(rose, th), p)
-    kr, var = krige(xp, yp, resid, gx, gy, p, known_mean=0.0)
-    mu = t + kr.reshape(t.shape)
-    sd = np.sqrt(var).reshape(t.shape)
-    mu[~land], sd[~land] = np.nan, np.nan
-    return {"mu": mu, "sd": sd, "trend": t, "resid": resid}
+# ---------------- 장항 적용: 실측 110점 + 숲 비율 ----------------
+FOREST_WINDOW = 5          # 숲 비율을 구하는 창 (격자 5칸 ≈ 45 m). 1·3·9칸으로 바꿔도 검증 오차 차이 0.01 이내
+OU_RADIUS_M = 70           # 양경 2014 구역(약 150 m 사각형)의 대표 반경: 구역 시료의 숲 비율은 이 원 안 평균
 
 
-def calibrate_level(lats, lons, land, measured, p, rose, stack, target_mean: float, radius_m: float) -> float:
-    """굴뚝 radius_m 안 육지의 예측 평균(산술)이 target_mean이 되는 농도 수준을 찾는다 (이분법)."""
-    from scipy.optimize import brentq
-    _, _, r, _ = _grid_xy(lats, lons, stack)
-    mask = land & (r <= radius_m)
-
-    def gap(level):
-        pr = predict_grid(lats, lons, land, measured, p, rose, stack, level)
-        return area_mean(pr["mu"], pr["sd"], mask)["mean_mgkg"] - target_mean
-    return float(brentq(gap, -10, 30, xtol=1e-6))
+def load_landcover() -> dict:
+    """ESA WorldCover 2021 분류 격자 (scripts/fetch_landcover.py가 분석 격자에 맞춰 저장)."""
+    d = np.load(V2 / "landcover_grid.npz")
+    return {"classes": d["classes"], "lats": d["lats"], "lons": d["lons"]}
 
 
-def level_from_points(measured: pd.DataFrame, p: dict, rose: np.ndarray, stack) -> float:
-    """농도 수준을 실측 14점에 맞춘다: 실측 log 농도 − 추세의 평균."""
-    _, _, r, th = polar(measured["lat"], measured["lon"], *stack)
-    return float(np.mean(np.log(measured["as_mgkg"].to_numpy()) - trend(r, dir_weight(rose, th), p)))
+def forest_fraction(lats, lons) -> np.ndarray:
+    """격자 칸마다 주변(FOREST_WINDOW칸 정사각형) 중 수목(WorldCover 10) 비율 0~1."""
+    from scipy.ndimage import uniform_filter
+    lc = load_landcover()
+    assert lc["classes"].shape == (len(lats), len(lons)), "토지피복 격자가 분석 격자와 다르다: fetch_landcover.py를 다시 실행"
+    return uniform_filter((lc["classes"] == 10).astype(float), size=FOREST_WINDOW, mode="nearest")
 
 
-# 농도 수준(절편)을 무엇에 맞출지. 두 자료가 2.7배쯤 어긋나 화면에서 고르게 한다 (docs/DATA_PROVENANCE.md 3.4)
-LEVEL_BASES = {"survey": "매입구역 조사 평균에 맞춤 (양경 외 2014, 96점)",
-               "points": "논문 실측 14점에 맞춤 (숲 시료가 많아 높은 쪽)"}
-
-
-def janghang_map(lats, lons, land, basis: str = "survey") -> dict:
-    """장항 비소 추정 지도 한 벌. 반환 dict: mu, sd(log), conc(중앙값 mg/kg), level, measured 등."""
-    p, m, rose, stack = load_params(), load_measured(), load_rose("janghang"), stack_janghang()
-    if basis == "survey":
-        target = float(pd.read_csv(ROOT / "data" / "model_params.csv").set_index("param_id").loc["CAL_AS_MEAN", "value"])
-        level = calibrate_level(lats, lons, land, m, p, rose, stack, target, CAL_RADIUS_M)
-    elif basis == "points":
-        level = level_from_points(m, p, rose, stack)
-    else:
-        raise ValueError(basis)
-    out = predict_grid(lats, lons, land, m, p, rose, stack, level)
-    out.update(conc=np.exp(out["mu"]), level=level, basis=basis, measured=m, stack=stack)
+def point_forest(m: pd.DataFrame, lats, lons, f: np.ndarray) -> np.ndarray:
+    """시료마다 숲 비율. 위치를 아는 시료는 가장 가까운 칸, 양경 2014 구역 시료는 구역 대표 원 안 평균
+    (구역 안 개별 위치를 모르므로 구역 전체의 기대값을 쓴다)."""
+    lats, lons = np.asarray(lats), np.asarray(lons)
+    LON, LAT = np.meshgrid(lons, lats)
+    out = np.empty(len(m))
+    for i, r in enumerate(m.itertuples()):
+        if isinstance(r.ou, str):
+            _, _, d, _ = polar(LAT, LON, r.lat, r.lon)
+            out[i] = f[d <= OU_RADIUS_M].mean()
+        else:
+            out[i] = f[np.abs(lats - r.lat).argmin(), np.abs(lons - r.lon).argmin()]
     return out
 
 
-def loocv(measured: pd.DataFrame, p: dict, rose: np.ndarray, stack, level: float | None) -> dict:
-    """한 점씩 빼고 나머지로 예측해 실제값과 비교. level=None이면 수준도 남은 점들로 다시 맞춘다(points 기준).
-    rk = 수준+추세+잔차 크리깅, trend = 수준+추세만, ok = 추세 없이 정규 크리깅만."""
-    x, y, r, th = polar(measured["lat"], measured["lon"], *stack)
-    z = np.log(measured["as_mgkg"].to_numpy())
-    t0 = trend(r, dir_weight(rose, th), p)
-    errs = {"rk": [], "trend": [], "ok": []}
-    for i in range(len(z)):
-        m = np.arange(len(z)) != i
-        lv = float(np.mean(z[m] - t0[m])) if level is None else level
-        t = lv + t0
-        a, _ = krige(x[m], y[m], z[m] - t[m], x[i:i + 1], y[i:i + 1], p, known_mean=0.0)
-        b, _ = krige(x[m], y[m], z[m], x[i:i + 1], y[i:i + 1], p)
-        errs["rk"].append(t[i] + a[0] - z[i])
-        errs["trend"].append(t[i] - z[i])
-        errs["ok"].append(b[0] - z[i])
-    out = {"n": len(z)}
-    for k, e in errs.items():
-        e = np.array(e)
+def design_janghang(m: pd.DataFrame, f_pt: np.ndarray, p: dict, rose: np.ndarray, stack, forest: bool):
+    """장항 회귀의 (설명변수 행렬, 고정 추세, 목표값). 거리·바람 기울기는 타코마 값을 고정해 옮기고,
+    장항 실측으로는 절편(농도 수준)과 숲 계수만 맞춘다."""
+    _, _, r, th = polar(m["lat"], m["lon"], *stack)
+    T = trend(r, dir_weight(rose, th), p)
+    X = np.column_stack([np.ones(len(m))] + ([f_pt] if forest else []))
+    return X, T, np.log(m["as_mgkg"].to_numpy())
+
+
+def fit_janghang(m, f_pt, p, rose, stack, forest: bool = True) -> dict:
+    """최소제곱: log C − 추세 = 수준 + γ·숲비율. 반환: level, gamma, resid_sd, n"""
+    X, T, z = design_janghang(m, f_pt, p, rose, stack, forest)
+    c, *_ = np.linalg.lstsq(X, z - T, rcond=None)
+    res = z - T - X @ c
+    return {"level": float(c[0]), "gamma": float(c[1]) if forest else 0.0,
+            "resid_sd": float(np.sqrt(np.sum(res ** 2) / (len(z) - X.shape[1]))), "n": len(z)}
+
+
+# 화면에서 고르는 지도. 둘 다 같은 실측 110점에 맞춘다 (docs/DATA_PROVENANCE.md 3.4)
+MAP_BASES = {"forest": "실측 110점 + 숲 비율 (기본)", "noforest": "실측 110점, 숲 미반영 (비교용)"}
+
+
+def janghang_map(lats, lons, land, basis: str = "forest") -> dict:
+    """장항 비소 추정 지도. log 농도 = 수준 + 타코마 추세(거리·바람) + γ·숲비율.
+    sd는 장항 실측에 맞춘 잔차 표준편차(칸마다 같음). 반환: mu, sd(log), conc(중앙값 mg/kg), fit, forest 등."""
+    if basis not in MAP_BASES:
+        raise ValueError(basis)
+    p, m, rose, stack = load_params(), load_measured(), load_rose("janghang"), stack_janghang()
+    f = forest_fraction(lats, lons)
+    fit = fit_janghang(m, point_forest(m, lats, lons, f), p, rose, stack, forest=basis == "forest")
+    _, _, r, th = _grid_xy(lats, lons, stack)
+    mu = fit["level"] + trend(r, dir_weight(rose, th), p) + fit["gamma"] * f
+    sd = np.full(mu.shape, fit["resid_sd"])
+    mu[~land], sd[~land] = np.nan, np.nan
+    return {"mu": mu, "sd": sd, "conc": np.exp(mu), "fit": fit, "forest": f, "basis": basis,
+            "measured": m, "stack": stack}
+
+
+def grouped_cv(m: pd.DataFrame, f_pt: np.ndarray, p: dict, rose: np.ndarray, stack) -> dict:
+    """묶음 단위로 빼고 맞춰 예측하는 교차검증. 묶음 = 논문 지점 하나, 또는 양경 2014 구역 하나(16점 통째로).
+    모형: trend(수준+추세), forest(+숲), forest_rk(+숲+잔차 단순 크리깅). 반환: 모형별 RMSE(log)·치우침, 출처별 RMSE"""
+    x, y, _, _ = polar(m["lat"], m["lon"], *stack)
+    grp = np.where(m["ou"].apply(lambda v: isinstance(v, str)), m["ou"], m["point_id"])
+    is_ou = m["ou"].apply(lambda v: isinstance(v, str)).to_numpy()
+    err = {k: np.empty(len(m)) for k in ("trend", "forest", "forest_rk")}
+    for g in np.unique(grp):
+        te, tr = grp == g, grp != g
+        for k, forest in (("trend", False), ("forest", True)):
+            X, T, z = design_janghang(m, f_pt, p, rose, stack, forest)
+            c, *_ = np.linalg.lstsq(X[tr], z[tr] - T[tr], rcond=None)
+            err[k][te] = (T + X @ c)[te] - z[te]
+            if forest:
+                res = z[tr] - (T + X @ c)[tr]
+                kr, _ = krige(x[tr], y[tr], res, x[te], y[te], p, known_mean=0.0)
+                err["forest_rk"][te] = err[k][te] + kr
+    out = {"n": len(m), "groups": int(len(np.unique(grp)))}
+    for k, e in err.items():
         out[f"{k}_rmse_log"] = float(np.sqrt(np.mean(e ** 2)))
         out[f"{k}_bias_log"] = float(np.mean(e))
-        out[f"{k}_median_factor"] = float(np.exp(np.median(np.abs(e))))
-    out["errors_rk"] = [float(v) for v in errs["rk"]]
+        out[f"{k}_rmse_points"] = float(np.sqrt(np.mean(e[~is_ou] ** 2)))
+        out[f"{k}_rmse_ou"] = float(np.sqrt(np.mean(e[is_ou] ** 2)))
+    out["errors_forest"] = err["forest"].tolist()
     return out
-
 
 def area_mean(mu: np.ndarray, sd: np.ndarray, mask: np.ndarray) -> dict:
     """영역 평균. 로그정규라 산술평균 = exp(mu + sd²/2)."""

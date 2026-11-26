@@ -2,7 +2,7 @@
 
 v2는 "물량은 발주처가 정확히 알고 고시한다"고 가정한다. 장항에는 실제 발주 문서가 없으므로,
 시연용 발주 조건을 비소 농도 지도에서 만든다. 지도는 두 가지다.
-- 추정 지도(기본, kriged_as_plume): 타코마 실측에서 배운 확산 모양 + 장항 실측으로 맞춘 회귀 크리깅
+- 추정 지도(기본, kriged_as_plume): 타코마 실측에서 배운 확산 모양 + 장항 실측 110점·숲 비율로 맞춘 회귀
 - 가상 시료 지도(kriged_as): v1 가상 시료 80점의 정규 크리깅
 - 구역 = 예측 농도가 우려기준을 넘는 칸을 농도 단계(기준 1~2배, 2~4배, 4배 초과)로 나눈 것
 - 물량 = 구역 면적 × 정화 깊이(가정값, data/v2/assumptions.csv)
@@ -58,6 +58,9 @@ def kriged_as(samples, lats, lons, land) -> np.ndarray:
     return np.exp(k["mu"])
 
 
-def kriged_as_plume(lats, lons, land, basis: str = "survey") -> np.ndarray:
-    """비교 부지(타코마)에서 배운 확산 모양 + 장항 실측으로 맞춘 비소 예측 중앙값 격자 (lib/plume.py)."""
+def kriged_as_plume(lats, lons, land, basis: str = "forest") -> np.ndarray:
+    """비교 부지(타코마)에서 배운 확산 모양 + 장항 실측 110점·숲 비율로 맞춘 비소 예측 중앙값 격자 (lib/plume.py)."""
+    if basis == "sources":                       # 시설별 배출원 (lib/sources.py, 교수님 피드백 3 비교용)
+        from lib import sources
+        return sources.sources_map(lats, lons, land)["conc"]
     return plume.janghang_map(lats, lons, land, basis)["conc"]

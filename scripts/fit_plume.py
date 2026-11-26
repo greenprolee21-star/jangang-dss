@@ -83,28 +83,27 @@ def main():
     rm_rk = float(np.sqrt(np.mean((t_pred[te_idx] + kr - zt) ** 2)))
     print(f"타코마 블록 검증 RMSE(log): 평균만 {rm_mean:.3f} / 추세 {rm_trend:.3f} / 추세+크리깅 {rm_rk:.3f}")
 
-    # 4) 장항 적용: 농도 수준을 매입구역 표토 평균에 맞추고, 14점으로 검증
+    # 4) 장항 적용: 실측 110점으로 농도 수준·숲 계수를 맞추고 묶음 교차검증
     lats, lons, elev = field.load_grid()
     land = elev > hydro.SEA_M
     m = plume.load_measured()
     stack = plume.stack_janghang()
-    target = float(pd.read_csv(ROOT / "data" / "model_params.csv").set_index("param_id").loc["CAL_AS_MEAN", "value"])
-    level = plume.calibrate_level(lats, lons, land, m, p, rose_j, stack, target, plume.CAL_RADIUS_M)
-    level_pts = plume.level_from_points(m, p, rose_j, stack)
-    cv = plume.loocv(m, p, rose_j, stack, level)
-    cv_pts = plume.loocv(m, p, rose_j, stack, None)
+    f = plume.forest_fraction(lats, lons)
+    f_pt = plume.point_forest(m, lats, lons, f)
+    fit_f = plume.fit_janghang(m, f_pt, p, rose_j, stack, forest=True)
+    fit_n = plume.fit_janghang(m, f_pt, p, rose_j, stack, forest=False)
+    cv = plume.grouped_cv(m, f_pt, p, rose_j, stack)
     LON, LAT = np.meshgrid(lons, lats)
     _, _, rr, _ = plume.polar(LAT, LON, *stack)
     near = land & (rr <= plume.CAL_RADIUS_M)
-    pr_pts = plume.predict_grid(lats, lons, land, m, p, rose_j, stack, level_pts)
-    am_pts = plume.area_mean(pr_pts["mu"], pr_pts["sd"], near)
-    print(f"장항 농도 수준: 조사 평균 기준 {level:.3f}, 14점 기준 {level_pts:.3f} "
-          f"(차이 ×{math.exp(level_pts - level):.2f}), 타코마 {coef[0]:.3f}")
-    print(f"  14점 기준 지도의 굴뚝 1.5 km 안 평균 {am_pts['mean_mgkg']:.1f} mg/kg (조사 평균 {target})")
-    for tag, c_ in (("조사 평균 기준", cv), ("14점 기준", cv_pts)):
-        for k, name in (("rk", "추세+크리깅"), ("trend", "추세만"), ("ok", "크리깅만")):
-            print(f"  [{tag}] 14점 한 점 빼기 {name}: RMSE(log) {c_[k + '_rmse_log']:.3f}, "
-                  f"치우침 {c_[k + '_bias_log']:+.3f}, 중앙 오차 ×{c_[k + '_median_factor']:.2f}")
+    mp = plume.janghang_map(lats, lons, land, "forest")
+    am = plume.area_mean(mp["mu"], mp["sd"], near)
+    print(f"장항 (실측 {fit_f['n']}점): 수준 {fit_f['level']:.3f}, 숲 계수 γ {fit_f['gamma']:.3f} "
+          f"(숲 100% ×{math.exp(fit_f['gamma']):.2f}), 잔차 sd {fit_f['resid_sd']:.3f} / 숲 미반영 sd {fit_n['resid_sd']:.3f}")
+    print(f"  숲 반영 지도의 굴뚝 1.5 km 안 육지 평균 {am['mean_mgkg']:.1f} mg/kg")
+    for k, name in (("trend", "수준+추세"), ("forest", "+숲"), ("forest_rk", "+숲+크리깅")):
+        print(f"  묶음 교차검증 {name}: RMSE(log) {cv[k + '_rmse_log']:.3f} (지점 {cv[k + '_rmse_points']:.3f}, "
+              f"구역 {cv[k + '_rmse_ou']:.3f}), 치우침 {cv[k + '_bias_log']:+.3f}")
 
     rows = [
         ("DECAY_B", coef[1], "log 기울기", "fitted", "log(농도)의 log(거리+r0) 기울기. 거리 2배 → 농도 × 2^b"),
@@ -120,15 +119,20 @@ def main():
         ("CV_TACOMA_RMSE_MEAN", rm_mean, "log", "validation", "타코마 블록 검증: 평균값 하나로 예측"),
         ("CV_TACOMA_RMSE_TREND", rm_trend, "log", "validation", "타코마 블록 검증: 추세식"),
         ("CV_TACOMA_RMSE_RK", rm_rk, "log", "validation", "타코마 블록 검증: 추세+크리깅"),
-        ("JH_LEVEL_SURVEY", level, "log mg/kg", "validation", "참고: 조사 평균 기준 수준 (앱은 매번 다시 계산)"),
-        ("JH_LEVEL_POINTS", level_pts, "log mg/kg", "validation", "참고: 14점 기준 수준 (앱은 매번 다시 계산)"),
-        ("JH_POINTS_MEAN_1500M", am_pts["mean_mgkg"], "mg/kg", "validation", "14점 기준 지도의 굴뚝 1.5 km 안 평균"),
-        ("CV_JH_SURVEY_RMSE_RK", cv["rk_rmse_log"], "log", "validation", "조사 평균 기준, 14점 한 점 빼기: 수준+추세+크리깅"),
-        ("CV_JH_SURVEY_BIAS_RK", cv["rk_bias_log"], "log", "validation", "같은 검증의 평균 치우침 (음수 = 모형이 실측보다 낮음)"),
-        ("CV_JH_POINTS_RMSE_RK", cv_pts["rk_rmse_log"], "log", "validation", "14점 기준, 한 점 빼기: 수준+추세+크리깅"),
-        ("CV_JH_POINTS_BIAS_RK", cv_pts["rk_bias_log"], "log", "validation", "같은 검증의 평균 치우침"),
-        ("CV_JH_POINTS_RMSE_TREND", cv_pts["trend_rmse_log"], "log", "validation", "14점 기준: 수준+추세만"),
-        ("CV_JH_RMSE_OK", cv["ok_rmse_log"], "log", "validation", "비교: 추세 없이 정규 크리깅만 (14점)"),
+        ("JH_N", fit_f["n"], "개", "data", "장항 실측 시료 수 (논문 지점 14 + 양경 2014 구역 96)"),
+        ("JH_LEVEL", fit_f["level"], "log mg/kg", "fitted", "장항 농도 수준 (숲 반영). 앱은 매번 다시 계산"),
+        ("JH_GAMMA_FOREST", fit_f["gamma"], "log", "fitted", "숲비율 계수: 숲 100% 칸은 exp(γ)배"),
+        ("JH_RESID_SD", fit_f["resid_sd"], "log", "fitted", "장항 잔차 표준편차 (숲 반영). 지도 불확실성으로 쓴다"),
+        ("JH_LEVEL_NOFOREST", fit_n["level"], "log mg/kg", "fitted", "비교: 숲 미반영 수준"),
+        ("JH_RESID_SD_NOFOREST", fit_n["resid_sd"], "log", "fitted", "비교: 숲 미반영 잔차 표준편차"),
+        ("JH_MEAN_1500M", am["mean_mgkg"], "mg/kg", "validation", "숲 반영 지도의 굴뚝 1.5 km 안 육지 평균"),
+        ("CV_JH_GROUPS", cv["groups"], "개", "validation", "묶음 교차검증 묶음 수 (지점 14 + 구역 6)"),
+        ("CV_JH_RMSE_TREND", cv["trend_rmse_log"], "log", "validation", "묶음 교차검증: 수준+추세 (숲 미반영)"),
+        ("CV_JH_RMSE_FOREST", cv["forest_rmse_log"], "log", "validation", "묶음 교차검증: +숲 (기본 지도)"),
+        ("CV_JH_RMSE_FOREST_RK", cv["forest_rk_rmse_log"], "log", "validation", "묶음 교차검증: +숲+잔차 크리깅 (지도에 안 씀)"),
+        ("CV_JH_RMSE_POINTS_TREND", cv["trend_rmse_points"], "log", "validation", "같은 검증, 논문 지점 14점만: 숲 미반영"),
+        ("CV_JH_RMSE_POINTS_FOREST", cv["forest_rmse_points"], "log", "validation", "같은 검증, 논문 지점 14점만: +숲"),
+        ("CV_JH_BIAS_FOREST", cv["forest_bias_log"], "log", "validation", "+숲 모형의 평균 치우침 (양수 = 모형이 실측보다 높음)"),
     ]
     pd.DataFrame(rows, columns=["param_id", "value", "unit", "status", "note"]).to_csv(
         ROOT / "data" / "v2" / "plume_params.csv", index=False, float_format="%.6g")

@@ -71,10 +71,13 @@ def reference_features():
     url = "https://nominatim.openstreetmap.org/lookup?osm_ids=W469919458&format=json&polygon_geojson=1"
     park = json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30))[0]["geojson"]
     fc = {"type": "FeatureCollection", "features": [
+        # 굴뚝 위치: OSM man_made=chimney 폐곡선(126.66618~126.66632E, 36.00776~36.00788N)의 중심.
+        # 처음에는 OSM '전망산' 봉우리 점(36.00755, 126.66426)을 썼으나, 그 점은 굴뚝에서 서쪽으로 약 180 m 떨어져 있고
+        # 지면 표고도 약 32 m로 산 정상(약 70 m)보다 낮아 굴뚝 위치로 바꿨다 (2026-11-20).
         {"type": "Feature", "properties": {"name": "전망산 (구 장항제련소 굴뚝)", "kind": "landmark",
-                                           "source": "OSM node via Nominatim, © OpenStreetMap contributors (ODbL)",
-                                           "ground_m": round(elev(36.00755, 126.66426), 1)},
-         "geometry": {"type": "Point", "coordinates": [126.66426, 36.00755]}},
+                                           "source": "OSM way man_made=chimney (Overpass), © OpenStreetMap contributors (ODbL)",
+                                           "ground_m": round(elev(36.00782, 126.66625), 1)},
+         "geometry": {"type": "Point", "coordinates": [126.66625, 36.00782]}},
         {"type": "Feature", "properties": {"name": "장항송림산림욕장", "kind": "forest",
                                            "source": "OSM way 469919458, © OpenStreetMap contributors (ODbL)"},
          "geometry": park},
