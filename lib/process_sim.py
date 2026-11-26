@@ -339,7 +339,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     e_site = eff.draws(mp.loc["WASH_EFF", "low"], mp.loc["WASH_EFF", "high"], R, rng)
     wash_rate = eff.draws(mp.loc["WASH_RATE", "low"], mp.loc["WASH_RATE", "high"], R, rng) * est.SHORT_TON_T
     uc = costing.draw_unit_costs(costs, general, R, rng, basis)
-    wash_day = wash_rate * hours * opts["WASH_UNITS"]
+    wash_day = wash_rate * hours * opts.get("WASH_SHIFTS", 1) * opts["WASH_UNITS"]   # 세척 플랜트만 교대 가능 (굴착·운반은 낮)
     exc_day = p["EXC_RATE_T_HR"] * hours * p["EXC_UNITS"]
     haul_day = min(opts["DISP_RATE_T_HR"] * hours * opts["DISP_UNITS"], p["HAUL_DAY_CAP_T"])
     s_cap, q_cap = p["STOCKPILE_CAP_M3"] * bd, p["QUEUE_CAP_M3"] * bd
@@ -579,6 +579,20 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
 
 
 # ---------------- 화면용 요약 ----------------
+def schedule_summary(res: dict, deadline_months: float) -> dict:
+    """③·④ 화면용 요약: 준공(개월)·원가 분포와 기한 준수 확률. 시뮬레이션 상한 안에 못 끝난 회차는 공기 NaN,
+    늦은 개월 수 무한대(지체상금 상한까지)로 둔다. 늦은 개월 = 늦은 날수 ÷ (365/12) (lib/bid.py와 같은 한 달)."""
+    mo, late = res["months"], res["late_days"]
+    done = np.isfinite(mo)
+    late_m = np.where(np.isfinite(late), late, np.inf) / (365 / 12)
+    return {"months": mo, "late_months": late_m, "cost": res["cost"], "runs": res["runs"],
+            "unfinished": float((~done).mean()), "on_time": float((late <= 0).mean()),
+            "months_p50": float(np.nanmedian(mo)) if done.mean() >= 0.5 else float("nan"),
+            "months_p90": float(np.nanquantile(mo, 0.9)) if done.mean() >= 0.9 else float("nan"),
+            "cost_p10": float(np.quantile(res["cost"], 0.1)), "cost_p50": float(np.median(res["cost"])),
+            "cost_p90": float(np.quantile(res["cost"], 0.9))}
+
+
 def month_grid(res: dict) -> np.ndarray:
     """착공 후 0, 1, 2, … 개월째의 날 번호 (가장 늦은 식재일까지)."""
     last = np.nanmax(res["established"]) if np.isfinite(res["established"]).any() else len(res["dates"]) - 1

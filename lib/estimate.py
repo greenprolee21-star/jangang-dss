@@ -69,7 +69,7 @@ def simulate(zones, combo: dict, mp, costs, general, opts: dict, n: int = 2000, 
         if m == "D":
             fail = eff.wash_fail_fraction(z.conc_mgkg, std, e_wash)
             c = v * uc["WASH"] + fail * t * uc["DISP"]
-            g["D"] += schedule.months_by_rate(t, wash_rate, opts["HOURS_PER_DAY"],
+            g["D"] += schedule.months_by_rate(t, wash_rate, opts["HOURS_PER_DAY"] * opts.get("WASH_SHIFTS", 1),
                                               opts["DAYS_PER_MONTH"], opts["WASH_UNITS"])
             g["F"] += schedule.months_by_rate(fail * t, opts["DISP_RATE_T_HR"], opts["HOURS_PER_DAY"],
                                               opts["DAYS_PER_MONTH"], opts["DISP_UNITS"])

@@ -222,3 +222,25 @@ def test_backfill_queue_respects_crew_capacity_and_order():
     assert (np.diff(D, axis=1) <= 50 + 1e-6).all()                      # 하루 처리량 ≤ 능력
     fast, *_ = _run({"Z1": "D", "Z2": "F"}, BACKFILL_UNITS=4, BACKFILL_M3_DAY=290)
     assert np.nanmedian(fast["finish_day"]) < np.nanmedian(res["finish_day"])
+
+
+def test_schedule_summary_marks_unfinished_runs_as_capped_delay():
+    res = {"months": np.array([10.0, 20.0, np.nan]), "late_days": np.array([-5.0, 100.0, np.nan]),
+           "cost": np.array([1.0, 2.0, 3.0]), "runs": 3}
+    s = ps.schedule_summary(res, 12)
+    assert s["unfinished"] == 1 / 3 and s["on_time"] == 1 / 3
+    assert np.isinf(s["late_months"][2]) and abs(s["late_months"][1] - 100 / (365 / 12)) < 1e-9
+    assert s["months_p50"] == 15.0 and np.isnan(s["months_p90"])     # 90%가 끝나지 않아 P90은 계산하지 않음
+
+
+def test_two_shift_wash_plant_doubles_only_washing_capacity():
+    """세척 플랜트 2교대: 세척 하루 능력만 2배, 굴착·반출은 그대로. 정적 계산의 세척 공기는 절반."""
+    one, zs, o = _run({"Z1": "D", "Z2": "D"}, WASH_SHIFTS=1)
+    two, *_ = _run({"Z1": "D", "Z2": "D"}, WASH_SHIFTS=2)
+    assert np.allclose(two["caps"]["wash_day"], 2 * one["caps"]["wash_day"])
+    assert two["caps"]["exc_day"] == one["caps"]["exc_day"] and two["caps"]["haul_day"] == one["caps"]["haul_day"]
+    assert np.median(two["finish_day"]) <= np.median(one["finish_day"])
+    mp, costs, general = est.load()
+    s1 = est.simulate(zs[:2], {"Z1": "D", "Z2": "D"}, mp, costs, general, {**o, "WASH_SHIFTS": 1}, n=200)
+    s2 = est.simulate(zs[:2], {"Z1": "D", "Z2": "D"}, mp, costs, general, {**o, "WASH_SHIFTS": 2}, n=200)
+    assert np.allclose(s2["groups"]["D"], s1["groups"]["D"] / 2)

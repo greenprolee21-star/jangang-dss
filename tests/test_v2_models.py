@@ -212,3 +212,18 @@ def test_figure_georeference_fits_control_points():
         assert abs(t["m_per_px"] / bar - 1) < 0.05 and abs(t["rotation_deg"]) < 5
     m = plume.load_measured(include_ou=False)
     assert (m["georef"].str.startswith("gcp")).all()
+
+
+def test_2012_plan_map_orders_red_above_yellow():
+    """2012 정화계획 오염분포도(2008~09 정밀조사 범주): 대책 초과(빨강)는 굴뚝 가까이 몰리고, 기본 지도도 빨강 칸을 더 높게 본다."""
+    from lib import plan2012
+    lats, lons, elev = field.load_grid()
+    land = elev > hydro.SEA_M
+    cls = plan2012.load()
+    assert cls.shape == elev.shape and (cls == 2).sum() > 1000 and (cls == 1).sum() > 1000
+    LAT, LON = np.meshgrid(lats, lons, indexing="ij")
+    _, _, r, _ = plume.polar(LAT, LON, *plume.stack_janghang())
+    bands = plan2012.red_share_by_distance(cls, land, r)
+    assert bands[0]["red_share"] > 0.7 and bands[2]["red_share"] < 0.3      # 0~0.5 km 대부분 빨강, 1~1.5 km 드묾
+    conc = plume.janghang_map(lats, lons, land, "forest")["conc"]
+    assert plan2012.auc_red_over_yellow(conc, cls, land) > 0.7

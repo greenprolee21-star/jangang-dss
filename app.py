@@ -24,6 +24,7 @@ from lib import estimate as est
 from lib import field, hydro, maps, plume, raster, site_conditions as sc, ui
 from lib import process_sim as ps
 from lib import sources as src_mod
+from lib import energy as en_mod, fleet as fleet_mod, optimize as opt_mod
 from lib.db import claim_board, load_tables
 from lib.site3d import basemaps, credit_html
 from verify import gate
@@ -62,6 +63,38 @@ CONC_SOURCES = {
     "mock": "가상 시료 80점 (v2 초기 시연용)",
 }
 SRC_NAME = {"SRC-WOO2010": "우상덕 외 2010", "SRC-AHN2017": "안진성 외 2017", "SRC-YANG2014": "양경 외 2014"}
+
+
+@st.cache_data(show_spinner="2012 오염분포도로 검증하는 중…")
+def plan2012_check() -> dict:
+    """추정 지도별로 2012 오염분포도의 빨강(대책 초과) > 노랑(우려 초과) 순서를 맞히는지 (lib/plan2012.py)."""
+    from lib import plan2012
+    cls = plan2012.load()
+    LAT_, LON_ = np.meshgrid(lats, lons, indexing="ij")
+    _, _, r_, _ = plume.polar(LAT_, LON_, *plume.stack_janghang())
+    rows = []
+    for key in ("forest", "noforest", "sources"):
+        v = conc_as(key)
+        t, ba = plan2012.best_split(v, cls, land)
+        rows.append({"지도": CONC_SOURCES[key], "AUC (빨강 > 노랑)": round(plan2012.auc_red_over_yellow(v, cls, land), 3),
+                     "빨강·노랑 가르는 지도 값 (mg/kg, 왕수)": round(t), "그 값의 균형 정확도": round(ba, 2)})
+    rows.append({"지도": "비교: 굴뚝에서 가까울수록 높다고만 봄", "AUC (빨강 > 노랑)":
+                 round(plan2012.auc_red_over_yellow(-r_, cls, land), 3), "빨강·노랑 가르는 지도 값 (mg/kg, 왕수)": None,
+                 "그 값의 균형 정확도": None})
+    return {"auc": rows, "bands": plan2012.red_share_by_distance(cls, land, r_)}
+
+
+@st.cache_data(show_spinner="장비 계획을 바꿔 가며 공정을 계산하는 중… (1~2분)", max_entries=8)
+def opt_run(combo_items: tuple, order: str, p_items: tuple, opts_items: tuple, src: str, depth_m: float, start_items: tuple,
+            bid_won: float, target: float, n_screen: int, n_final: int, max_steps: int) -> dict:
+    """장비 계획 최적화 (lib/optimize.py). 같은 seed로 계획마다 공정 시뮬레이션을 돌린다."""
+    o = dict(opts_items)
+    zs = sc.zones_from_kriging(conc_as(src), STD_AS, CELL_HA, depth_m)
+    u = ps.build_units(zs, dict(combo_items), lats, lons, STD_AS, depth_m, o["SOIL_BD"], plume.stack_janghang(), order)
+    if u.n == 0:
+        return {}
+    return opt_mod.optimize(dict(start_items), u, o, dict(p_items), mp, costs, general, ps.load_weather(), bid_won,
+                            target=target, n_screen=n_screen, n_final=n_final, max_steps=max_steps)
 
 
 @st.cache_data
@@ -133,6 +166,10 @@ with st.sidebar:
     wash_units = st.number_input("세척 플랜트 수 (기)", 1, 60, int(D["WASH_UNITS"]),
                                  help=f"1기 처리 속도 {mp.loc['WASH_RATE', 'low']:g}~{mp.loc['WASH_RATE', 'high']:g} t/hr "
                                       "(FRTR 비용모델·상용 플랜트 사양)")
+    wash_2shift = st.toggle("세척 플랜트 2교대 (하루 16시간)", value=int(D["WASH_SHIFTS"]) == 2,
+                            help="기본은 모든 장비 하루 8시간(근로기준법·표준품셈). 켜면 세척 플랜트만 2교대로 16시간 돌리고, "
+                                 "굴착·운반·되메움·안정화·식재는 낮 8시간 그대로. 공사기간 산정기준 제11조③의 연속작업(교대근무) "
+                                 "시나리오. 야간 할증 인건비는 단가에 넣지 않았고, 국내 정화 현장 교대 운영 사례는 확인하지 못함")
     disp_units = st.number_input("굴착·반출 장비 조 수", 1, 30, int(D["DISP_UNITS"]),
                                  help=f"1조 {D['DISP_RATE_T_HR']:g} t/hr (출처 없는 가정값)")
     stab_units = st.number_input("안정화 장비 조 수", 1, 30, int(D["STAB_UNITS"]),
@@ -157,6 +194,7 @@ with st.sidebar:
         "문헌·공식 자료이며, 가정값은 ⑥ 화면에 모두 표시됩니다.")
 
 OPTS = {**D, "standard": STD_AS, "DEPTH_M": depth, "DEADLINE_MONTHS": deadline, "WASH_UNITS": wash_units,
+        "WASH_SHIFTS": 2 if wash_2shift else 1,
         "DISP_UNITS": disp_units, "STAB_UNITS": stab_units, "RISK_BASED_OK": int(risk_ok), "COST_BASIS": basis}
 conc = conc_as(conc_src)
 IS_MOCK_MAP = conc_src == "mock"
@@ -177,6 +215,19 @@ def comparison(opts_items: tuple, depth_m: float, n: int, src: str):
 
 def run(combo: dict, n: int):
     return est.simulate(zones, combo, mp, costs, general, OPTS, n=n)
+
+
+@st.cache_data(show_spinner="하루 단위 공정을 계산하는 중…", max_entries=32)
+def dyn_summary(combo_items: tuple, opts_items: tuple, src: str, depth_m: float, n: int):
+    """③·④ 화면용 동적 계산: ⑦과 같은 시뮬레이터를 공정 계수 기본값(process_params.csv)으로 돌려 준공·원가 분포만 남긴다."""
+    o = dict(opts_items)
+    zs = sc.zones_from_kriging(conc_as(src), STD_AS, CELL_HA, depth_m)
+    u = ps.build_units(zs, dict(combo_items), lats, lons, STD_AS, depth_m, o["SOIL_BD"], plume.stack_janghang(),
+                       "zone_asc")
+    if u.n == 0:
+        return None
+    res = ps.simulate(u, o, mp, costs, general, ps.load_params(), ps.load_weather(), n_runs=n, basis=o["COST_BASIS"])
+    return ps.schedule_summary(res, o["DEADLINE_MONTHS"])
 
 
 @st.cache_resource(show_spinner="하루 단위 공정을 계산하는 중…", max_entries=6)
@@ -325,6 +376,16 @@ if page == "① 발주 조건":
                     "있고 그 범위에서 농도가 거의 줄지 않는다(2 km 넘는 곳도 44~192 mg/kg). 공장 500 m 안쪽과 남·서쪽은 실측이 "
                     "없어 그곳의 지도는 모형이 넘겨짚은 값이다. 배경 5·10 고정은 출처 없는 민감도 값. "
                     "계산: scripts/fit_sources.py, lib/sources.py")
+            with st.expander("2012 정화계획 오염분포도(2008~09 정밀조사)로 순서 검증"):
+                chk = plan2012_check()
+                st.dataframe(pd.DataFrame(chk["auc"]), hide_index=True, use_container_width=True)
+                st.dataframe(pd.DataFrame(chk["bands"]).rename(columns={
+                    "from_m": "굴뚝 거리 (m, 부터)", "to_m": "까지", "colored_cells": "색칠된 칸", "red_share": "그중 대책기준 초과"})
+                    .style.format({"그중 대책기준 초과": "{:.0%}"}), hide_index=True, use_container_width=True)
+                cap("환경부 2012 정화계획 고시 보도자료의 붙임 지도(필지별 비소 대책기준 초과=빨강, 우려기준 초과=노랑)를 굴뚝 중심 "
+                    "동심원으로 위치를 맞춰 10 m 칸으로 옮겼다(scripts/digitize_plan2012.py). 2008~09 정밀조사는 1N 염산 용출법(당시 "
+                    "우려 6, 대책 15 mg/kg)이라 왕수법 지도와 값은 비교하지 않고, 빨강 칸이 노랑 칸보다 높게 나오는지(AUC, 0.5 = "
+                    "구분 못함)만 본다. 색 없는 칸은 기준 미만인지 미조사인지 몰라 뺐다. 분석 격자 안(굴뚝 약 1.7 km)만 쓴다.")
 
 # ---------------- ② 공법별 기준 달성 ----------------
 elif page == "② 공법별 기준 달성":
@@ -414,6 +475,33 @@ elif page == "③ 조합 비교":
                "사이드바에서 고른 횟수로 다시 계산합니다. 원가에는 일반관리비 6%가 포함되고 이윤·지체상금은 빠져 있습니다.")
     st.session_state["best_combo"] = {z: best.iloc[0][z] for z in ZMAP if z in best.columns}
 
+    st.markdown("**상위 조합을 하루 단위 공정으로 다시 계산 (⑦과 같은 방법)**")
+    if st.toggle("상위 5개 조합을 ⑦ 공정 시뮬레이션으로 다시 계산 (처음 한 번 10초 안팎)", value=False, key="dyn_top5"):
+        rows = []
+        for _, r in best.head(5).iterrows():
+            combo_r = {z: r[z] for z in ZMAP if z in best.columns}
+            dy = dyn_summary(tuple(sorted(combo_r.items())), tuple(sorted(OPTS.items())), conc_src, depth, 150)
+            if dy is None:
+                continue
+            rows.append({"조합": r["조합"], "정적 공기 중앙값(개월)": r["공기 중앙값(개월)"],
+                         "동적 공기 중앙값(개월)": dy["months_p50"], "동적 공기 P90(개월)": dy["months_p90"],
+                         "정적 기한 준수": r["기한 준수 확률"], "동적 기한 준수": dy["on_time"],
+                         "정적 원가 중앙값(억)": r["원가 중앙값(억)"], "동적 원가 중앙값(억)": dy["cost_p50"] / 1e8,
+                         "상한 안 미완료": dy["unfinished"]})
+        dyn_df = pd.DataFrame(rows)
+        order = (dyn_df.assign(_m=dyn_df["동적 공기 중앙값(개월)"].fillna(1e9))
+                 .sort_values(["동적 기한 준수", "_m", "동적 원가 중앙값(억)"], ascending=[False, True, True]).index)
+        dyn_df.loc[order, "동적 순위"] = range(1, len(order) + 1)
+        dyn_df["동적 순위"] = dyn_df["동적 순위"].astype(int)
+        fmt = {c: "{:,.0f}" for c in dyn_df.columns if "(억)" in c}
+        fmt.update({c: "{:,.1f}" for c in dyn_df.columns if "(개월)" in c})
+        fmt.update({c: "{:.0%}" for c in ("정적 기한 준수", "동적 기한 준수", "상한 안 미완료")})
+        st.dataframe(dyn_df.style.format(fmt, na_rep="상한 초과"), hide_index=True, use_container_width=True)
+        cap("동적 = ⑦ 공정 시뮬레이션(장항 30년 일강수, 공휴일, 야적장·반출 대기장 용량, 굴착 장비 공유, 안정화 검증·재처리, "
+            "식물정화 해마다 재식재, 되메움 대기열)을 공정 계수 기본값(⑥ 화면 '공정 시뮬레이션 계수')으로 150회 돌린 값. "
+            "정적 = 위 표와 같은 물량 ÷ 속도 계산. 동적 순위는 기한 준수 확률 → 공기 → 원가 순. 공정 계수 대부분이 가정이라 "
+            "순위가 바뀌는지를 보는 용도다.")
+
 # ---------------- ④ 원가·공기·입찰가 ----------------
 elif page == "④ 원가·공기·입찰가":
     st.markdown(ui.question("고른 조합의 원가·공기와 입찰가별 손실 확률",
@@ -428,18 +516,49 @@ elif page == "④ 원가·공기·입찰가":
                                          format_func=lambda m: METHOD_NAMES[m], key=f"m_{z.zone_id}")
     sim = run(combo, n_mc)
     s = est.summarize(sim, OPTS, loss_target)
-    bid_ref = s[f"손실 {loss_target:.0%} 입찰가(억)"] * 1e8
-    st.markdown(ui.cards([
-        ("원가 중앙값 (10~90%)", f"{s['원가 중앙값(억)']:,.0f}", "억", f"{s['원가 P10(억)']:,.0f} ~ {s['원가 P90(억)']:,.0f}억"),
-        ("공기 중앙값", f"{s['공기 중앙값(개월)']:,.1f}", "개월", f"90% 상한 {s['공기 P90(개월)']:,.1f}개월 · 기한 {deadline}"),
-        ("기준·기한 달성 확률", f"{s['기준·기한 달성 확률']:.0%}", "", f"기한 준수 {s['기한 준수 확률']:.0%}"),
-        (f"손실 확률 {loss_target:.0%}가 되는 입찰가", f"{bid_ref / 1e8:,.0f}", "억", "참고선 · 지체상금 포함"),
-    ]), unsafe_allow_html=True)
+    mode = st.radio("공기·원가 계산 방법", ["static", "dynamic"], horizontal=True, key="cost_mode",
+                    format_func={"static": f"정적 (물량 ÷ 속도, {n_mc:,}회)",
+                                 "dynamic": "동적 (⑦ 공정 시뮬레이션, 300회)"}.get,
+                    help="동적은 날씨·공휴일·용량·장비 공유·검증·재처리를 넣어 하루씩 계산한 준공 시점과 원가로 지체상금과 "
+                         "손실 확률을 계산한다. 공정 계수는 ⑥ 화면의 기본값")
+    dy = None
+    if mode == "dynamic":
+        dy = dyn_summary(tuple(sorted(combo.items())), tuple(sorted(OPTS.items())), conc_src, depth, 300)
+        if dy is None:
+            st.warning("동적 계산할 블록이 없어 정적 계산을 씁니다.")
+            mode = "static"
+    if mode == "dynamic":
+        use_cost, use_late = dy["cost"], dy["late_months"]
+        bid_ref = bidm.bid_for_loss(loss_target, use_cost, use_late, OPTS["DELAY_RATE_PER_DAY"], OPTS["DELAY_CAP"])
+        mo_ok, p90_ok = np.isfinite(dy["months_p50"]), np.isfinite(dy["months_p90"])
+        st.markdown(ui.cards([
+            ("원가 중앙값 (10~90%, 동적)", f"{dy['cost_p50'] / 1e8:,.0f}", "억",
+             f"{dy['cost_p10'] / 1e8:,.0f} ~ {dy['cost_p90'] / 1e8:,.0f}억 · 정적 {s['원가 중앙값(억)']:,.0f}억"),
+            ("준공 중앙값 (동적)", f"{dy['months_p50']:,.1f}" if mo_ok else "상한 초과", "개월" if mo_ok else "",
+             (f"90% 상한 {dy['months_p90']:,.1f}개월" if p90_ok else "90% 상한: 상한 초과")
+             + f" · 정적 {s['공기 중앙값(개월)']:,.1f}개월"),
+            ("기한 준수 확률 (동적)", f"{dy['on_time']:.0%}", "",
+             f"정적 {s['기한 준수 확률']:.0%} · 기준·기한 달성(정적) {s['기준·기한 달성 확률']:.0%}"),
+            (f"손실 확률 {loss_target:.0%}가 되는 입찰가", f"{bid_ref / 1e8:,.0f}", "억",
+             f"동적 공기·원가 · 정적이면 {s[f'손실 {loss_target:.0%} 입찰가(억)']:,.0f}억"),
+        ]), unsafe_allow_html=True)
+        if dy["unfinished"] > 0:
+            st.warning(f"{dy['unfinished']:.0%}의 회차가 시뮬레이션 상한 안에 끝나지 않아 지체상금을 상한(계약금액의 30%)까지 "
+                       "매겼습니다.")
+    else:
+        use_cost, use_late = sim["cost"], sim["late"]
+        bid_ref = s[f"손실 {loss_target:.0%} 입찰가(억)"] * 1e8
+        st.markdown(ui.cards([
+            ("원가 중앙값 (10~90%)", f"{s['원가 중앙값(억)']:,.0f}", "억", f"{s['원가 P10(억)']:,.0f} ~ {s['원가 P90(억)']:,.0f}억"),
+            ("공기 중앙값", f"{s['공기 중앙값(개월)']:,.1f}", "개월", f"90% 상한 {s['공기 P90(개월)']:,.1f}개월 · 기한 {deadline}"),
+            ("기준·기한 달성 확률", f"{s['기준·기한 달성 확률']:.0%}", "", f"기한 준수 {s['기한 준수 확률']:.0%}"),
+            (f"손실 확률 {loss_target:.0%}가 되는 입찰가", f"{bid_ref / 1e8:,.0f}", "억", "참고선 · 지체상금 포함"),
+        ]), unsafe_allow_html=True)
 
     c1, c2 = st.columns([1.25, 1])
     with c1:
         refs = cost_refs()
-        fig = go.Figure(go.Histogram(x=sim["cost"] / 1e8, nbinsx=50, marker_color="#2dd4bf", opacity=.85,
+        fig = go.Figure(go.Histogram(x=use_cost / 1e8, nbinsx=50, marker_color="#2dd4bf", opacity=.85,
                                      name="원가 분포"))
         ref_rows = []
         for rr, color in zip(refs.itertuples(), ["#fbbf24", "#a78bfa", "#f472b6", "#60a5fa"]):
@@ -465,23 +584,23 @@ elif page == "④ 원가·공기·입찰가":
                                text=[f"{v:,.1f}개월" for v in gm.values()], textposition="outside"))
         fig.add_vline(x=deadline - OPTS["MOBILIZATION_MONTHS"], line=dict(color="#f87171", dash="dash"),
                       annotation_text="기한(착수 기간 제외)")
-        fig.update_layout(height=360, title=dict(text="공법별 공정 기간 (중앙값, 동시 진행)", font=dict(size=14)),
+        fig.update_layout(height=360, title=dict(text="공법별 공정 기간 (정적 계산 중앙값, 동시 진행)", font=dict(size=14)),
                           xaxis_title="개월", xaxis_type="log" if max(gm.values() or [1]) > 200 else "linear")
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
         cap(f"세척 {mp.loc['WASH_RATE', 'low']:g}~{mp.loc['WASH_RATE', 'high']:g} t/hr·기 × {wash_units}기, "
                    f"안정화 {mp.loc['STAB_RATE', 'low']:g}~{mp.loc['STAB_RATE', 'high']:g} t/hr·조 × {stab_units}조 "
                    f"(FRTR), 반출 {D['DISP_RATE_T_HR']:g} t/hr·조 × {disp_units}조(가정), 하루 {D['HOURS_PER_DAY']:g}시간 · "
-                   f"월 {D['DAYS_PER_MONTH']:g}일 (하루 8시간은 근로기준법·표준품셈, 월 가동일은 FRTR 운전 가정). 참고: 장항 비매입구역 실적은 3개 공구가 20만 6,172 m³를 "
+                   f"월 {D['DAYS_PER_MONTH']:g}일 (하루 8시간은 근로기준법·표준품셈, 월 가동일은 FRTR 운전 가정){' · 세척 플랜트만 2교대 16시간' if wash_2shift else ''}. 참고: 장항 비매입구역 실적은 3개 공구가 20만 6,172 m³를 "
                    "37개월에 정화했습니다(환경부·한국환경공단 보도자료).")
 
     st.markdown('<div class="q" style="font-size:1.05rem">입찰가를 바꾸면 손실 확률은?</div>', unsafe_allow_html=True)
-    lo_b, hi_b = float(np.quantile(sim["cost"], .02)), float(np.quantile(sim["cost"], .995)) * 1.35
+    lo_b, hi_b = float(np.quantile(use_cost, .02)), float(np.quantile(use_cost, .995)) * 1.35
     bid_in = st.slider("검토할 입찰가 (억 원)", lo_b / 1e8, hi_b / 1e8, float(np.clip(bid_ref, lo_b, hi_b)) / 1e8,
                        (hi_b - lo_b) / 1e8 / 200, format="%.0f")
-    p_loss, e_profit = bidm.loss_probability(bid_in * 1e8, sim["cost"], sim["late"], OPTS["DELAY_RATE_PER_DAY"],
+    p_loss, e_profit = bidm.loss_probability(bid_in * 1e8, use_cost, use_late, OPTS["DELAY_RATE_PER_DAY"],
                                              OPTS["DELAY_CAP"])
     grid = np.linspace(lo_b, hi_b, 120)
-    cv = bidm.curve(grid, sim["cost"], sim["late"], OPTS["DELAY_RATE_PER_DAY"], OPTS["DELAY_CAP"])
+    cv = bidm.curve(grid, use_cost, use_late, OPTS["DELAY_RATE_PER_DAY"], OPTS["DELAY_CAP"])
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=[b / 1e8 for b, _, _ in cv], y=[p for _, p, _ in cv], name="손실 확률",
                              line=dict(color="#f87171", width=3)))
@@ -496,7 +615,9 @@ elif page == "④ 원가·공기·입찰가":
                           ("기대 이익", f"{e_profit / 1e8:,.0f}", "억", "반복 계산 평균"),
                           ("지체상금 규칙", "0.05%/일", "", "상한 계약금액의 30% · 국가계약법")], cols=3),
                 unsafe_allow_html=True)
-    cap("지체상금 = 입찰가 × 1천분의 0.5 × 늦은 날수, 상한 100분의 30 (국가계약법 시행규칙 제75조, 시행령 제74조). "
+    cap(("공기·원가: ⑦ 공정 시뮬레이션 300회(같은 회차의 준공 시점과 원가를 짝지어 계산). " if mode == "dynamic" else
+         "공기·원가: 정적 계산(물량 ÷ 속도). ") +
+        "지체상금 = 입찰가 × 1천분의 0.5 × 늦은 날수, 상한 100분의 30 (국가계약법 시행규칙 제75조, 시행령 제74조). "
                "도구는 입찰가를 정하지 않습니다. 경쟁사 가격과 입찰 제도(최저가·적격심사)는 반영하지 않았습니다.")
 
 # ---------------- ⑤ 공사 중 유출수 (제안서 부가) ----------------
@@ -575,6 +696,11 @@ elif page == "⑥ 근거·가정":
                                       "수치 검증 기록"])
     with t6:
         st.dataframe(ps.load_table(), hide_index=True, use_container_width=True)
+        st.markdown("**에너지·탄소·전기요금 계수** (`data/v2/energy_params.csv`, 요금표 `energy_tariff.csv`)")
+        st.dataframe(en_mod.load_table(), hide_index=True, use_container_width=True)
+        st.dataframe(en_mod.load_tariff(), hide_index=True, use_container_width=True)
+        st.markdown("**장비 시간 비용 계수** (`data/v2/fleet_params.csv`)")
+        st.dataframe(fleet_mod.load_table(), hide_index=True, use_container_width=True)
         cap("⑦ 화면의 계수. 일강수는 Open-Meteo 과거 기상 API(ERA5 재분석, CC BY 4.0) 장항 1995~2024년 "
             "(data/v2/rain_daily_janghang.csv, scripts/fetch_weather.py).")
     with t1:
@@ -736,8 +862,8 @@ elif page == "⑦ 공정 시뮬레이션":
         st.warning(f"{unfinished:.0%}의 회차가 시뮬레이션 상한({PP['MAX_YEARS']:g}년) 안에 끝나지 않았습니다. "
                    "장비를 늘리거나 용량 한계를 풀어 보세요" + (" (식물정화 구역이 있으면 대개 그 구역 때문입니다)." if isc.any() else "."))
 
-    t1, t2, t3, t4, t5, t6 = st.tabs(["진행 지도", "면적 곡선", "준공 시점 분포", "병목", "기성(사업비)·지체상금",
-                                      "정적 대 동적"])
+    t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs(["진행 지도", "면적 곡선", "준공 시점 분포", "병목", "기성(사업비)·지체상금",
+                                              "정적 대 동적", "에너지·탄소", "장비 계획 최적화"])
     ar = res["areas"]
     max_m = int(ar["month"].iloc[-1])
     with t1:
@@ -938,6 +1064,115 @@ elif page == "⑦ 공정 시뮬레이션":
 """)
         cap("정적 공기의 공법별 값은 ④ 화면과 같은 계산에 착수·준비 기간을 더한 값입니다. 세척 구역의 정적 공기는 세척만이고, "
             "세척 불합격토 반출은 반출 줄에 들어 있습니다. 동적 계산은 마지막 블록이 정화 완료된 때까지입니다.")
+    with t7:
+        en = en_mod.account(res, OPTS, pv)
+        tcost = fleet_mod.time_costs(res, OPTS, pv, fleet_mod.load_params(), bid_won=bid_won)
+        med = lambda a: float(np.median(a))
+        st.markdown(ui.cards([
+            ("전력 (세척 플랜트)", f"{med(en['mwh']):,.0f}", "MWh",
+             f"계약전력 {med(en['contract_kw']):,.0f} kW · 세척 {med(en['months_on']):,.0f}개월"),
+            ("경유 (굴착·반출·혼합·되메움)", f"{med(en['diesel_L']) / 1000:,.0f}", "kL",
+             f"참고 경유값 {med(en['diesel_krw_ref']) / 1e8:,.0f}억 (단가에 포함되어 원가에 더하지 않음)"),
+            ("탄소 배출", f"{med(en['co2_t']):,.0f}", "tCO₂",
+             f"전력 {med(en['co2_elec_t']):,.0f} · 경유 {med(en['co2_diesel_t']):,.0f}"),
+            ("전기요금", f"{med(en['elec_krw']) / 1e8:,.1f}", "억",
+             f"전력량 {med(en['elec_energy_krw']) / 1e8:,.1f} + 기본 {med(en['elec_demand_krw']) / 1e8:,.1f}억 · "
+             f"{'2교대' if OPTS.get('WASH_SHIFTS', 1) >= 2 else '1교대'}"),
+        ]), unsafe_allow_html=True)
+        mdf = en["monthly"]
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=mdf["month"], y=mdf["mwh_p50"], name="전력 (MWh)", marker_color="#fbbf24"))
+        fig.add_trace(go.Scatter(x=mdf["month"], y=mdf["co2_t_p50"], name="탄소 (tCO₂)", yaxis="y2",
+                                 line=dict(color="#f87171", width=2)))
+        fig.update_layout(height=320, xaxis_title="착공 후 개월", yaxis_title="전력 (MWh, 중앙값)",
+                          yaxis2=dict(title="탄소 (tCO₂)", overlaying="y", side="right", showgrid=False),
+                          legend=dict(orientation="h", y=-0.3))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        pr = en["price_per_kwh"]
+        st.markdown("**장비 계획 때문에 더 드는 비용 (단가에 없는 시간 비용, 일반관리비 포함 중앙값)**")
+        st.dataframe(pd.DataFrame([
+            {"항목": "장비 대기 (일 못 한 작업일 × 관리비)", "억 원": med(tcost["idle"]) / 1e8},
+            {"항목": "장비 반입·반출 (플랜트·굴착기·덤프·롤러)", "억 원": med(tcost["mob"]) / 1e8},
+            {"항목": "현장 관리 (인원 × 노임 × 개월)", "억 원": med(tcost["site"]) / 1e8},
+            {"항목": "지체상금 (계약금액은 '기성·지체상금' 탭)", "억 원": med(tcost["penalty"]) / 1e8},
+        ]).round(1), hide_index=True, use_container_width=True)
+        cap(f"전력 = 세척 t × {en_mod.load_params()['WASH_KWH_T']:g} kWh/t(김도형 외 2014, 세척 + 세척수 처리, 15 m³/h급 사례). "
+            f"요금 = 한전 산업용(을) 고압A 선택Ⅱ(2026-04-16 시행) 계절·시간대 단가를 운전 시각에 고르게 나눈 값(평균 원/kWh: 여름 "
+            f"{pr['summer']:.0f}·봄가을 {pr['spring_fall']:.0f}·겨울 {pr['winter']:.0f}) + 연료비조정·기후환경 14원/kWh(가정), "
+            "기본요금은 계약전력(평균 부하) × 8,320원/kW·월. 2교대 시각은 17~01시라 여름·봄·가을 최대부하(15~21시)를 일부 지난다. "
+            f"경유 = 표준품셈 장비별 시간당 연료 × 일한 시간 (반출 1조 = 상차 굴착기 + 덤프 15 t {en['per_unit']['trucks_per_crew']}대, "
+            "편도 거리는 가정). 탄소 = 경유 2.616 kgCO₂/L(IPCC 2006) + 전력 0.4173 tCO₂eq/MWh(2023 국가 계수). 시간 비용의 "
+            "근거와 가정은 ⑥ 화면·docs/DATA_PROVENANCE.md 7.4절.")
+    with t8:
+        st.markdown("**장비를 몇 대로 하면 가장 싸고 빨리 끝나나 (시뮬레이션 기반 최적화)**")
+        with st.form("opt_form"):
+            a, b, c = st.columns(3)
+            target = a.slider("기한 안 준공 확률 목표", 0.5, 0.95, 0.8, 0.05)
+            n_screen = b.select_slider("후보 거르기 반복 수", [30, 40, 60], value=40)
+            max_steps = c.slider("최대 걸음 수", 4, 16, 12)
+            go_opt = st.form_submit_button("최적화 실행 (1~2분)", type="primary")
+        start = {"wash": int(OPTS["WASH_UNITS"]), "shift": int(OPTS.get("WASH_SHIFTS", 1)), "exc": int(exc_units),
+                 "haul": int(OPTS["DISP_UNITS"]), "backfill": int(bf_units), "stab": int(OPTS["STAB_UNITS"])}
+        key = (tuple(sorted(combo.items())), order, tuple(sorted(pv.items())), tuple(sorted(OPTS.items())), conc_src,
+               depth, tuple(sorted(start.items())), bid_won, target, n_screen, 150, max_steps)
+        if go_opt:
+            st.session_state["opt_key"] = key
+        if st.session_state.get("opt_key") != key:
+            st.info("지금 계획(사이드바·위 공정 계획)에서 출발해 장비를 하나씩 늘려 보며 계산합니다. '최적화 실행'을 누르세요.")
+        else:
+            out = opt_run(*key)
+            if not out:
+                st.warning("계산할 블록이 없습니다.")
+            else:
+                rec = out["recommended"]
+                has_b = bool((units.method == "B").any())
+                fmt_plan = lambda r: (f"세척 {int(r['wash'])}기·{int(r['shift'])}교대 · 굴착 {int(r['exc'])}조 · 반출 "
+                                      f"{int(r['haul'])}조 · 되메움 {int(r['backfill'])}조"
+                                      + (f" · 안정화 {int(r['stab'])}조" if has_b else ""))
+                st.markdown(ui.cards([
+                    ("추천 계획", "목표 충족" if out["target_met"] else "가장 빠른 계획", "", fmt_plan(rec)),
+                    ("준공 P80", f"{rec['months_p80']:,.1f}" if np.isfinite(rec["months_p80"]) else "상한 초과", "개월",
+                     f"기한 안 준공 {rec['on_time']:.0%} (목표 {target:.0%})"),
+                    ("총비용 중앙값", f"{rec['cost_p50'] / 1e8:,.0f}", "억",
+                     f"처리 원가 {rec['direct_p50'] / 1e8:,.0f} + 시간 비용 {rec['extra_p50'] / 1e8:,.0f} + 지체상금 "
+                     f"{rec['penalty_p50'] / 1e8:,.0f}"),
+                    ("탄소", f"{rec['co2_p50']:,.0f}", "tCO₂", f"전력 {rec['mwh_p50']:,.0f} MWh"),
+                ]), unsafe_allow_html=True)
+                if not out["target_met"]:
+                    st.warning(f"장비를 늘려도 기한 {deadline}개월 안 준공 확률 {target:.0%}를 맞추는 계획이 없습니다. 이 장비 범위"
+                               f"(조·기마다 최대 {opt_mod.MAX_UNITS})에서 가장 빠른 계획의 P80은 {rec['months_p80']:,.0f}개월입니다.")
+                allp, front, path = out["all"], out["front"], out["path"]
+                fig = go.Figure()
+                fig.add_trace(go.Scatter(x=allp["cost_p50"] / 1e8, y=allp["months_p80"], mode="markers", name="계산한 계획",
+                                         marker=dict(color="#64748b", size=8),
+                                         text=[fmt_plan(r) for _, r in allp.iterrows()],
+                                         hovertemplate="%{text}<br>총비용 %{x:,.0f}억 · P80 %{y:,.1f}개월<extra></extra>"))
+                fig.add_trace(go.Scatter(x=path["cost_p50"] / 1e8, y=path["months_p80"], mode="lines+markers+text",
+                                         name="병목 따라가기 경로", line=dict(color="#2dd4bf", width=2),
+                                         text=path["step"].astype(str), textposition="top center"))
+                fig.add_trace(go.Scatter(x=front["cost_p50"] / 1e8, y=front["months_p80"], mode="markers",
+                                         name="파레토 앞면 (150회 재계산)", marker=dict(color="#fbbf24", size=13, symbol="star"),
+                                         text=[fmt_plan(r) for _, r in front.iterrows()],
+                                         hovertemplate="%{text}<br>총비용 %{x:,.0f}억 · P80 %{y:,.1f}개월<extra></extra>"))
+                fig.add_hline(y=deadline, line=dict(color="#f87171", dash="dash"), annotation_text=f"기한 {deadline}개월")
+                fig.update_layout(height=420, xaxis_title="총비용 중앙값 (억 원, 지체상금 포함)", yaxis_title="준공 P80 (개월)",
+                                  legend=dict(orientation="h", y=-0.25))
+                st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+                show = path.assign(**{"계획": [fmt_plan(r) for _, r in path.iterrows()],
+                                      "준공 P80(개월)": path["months_p80"].round(1),
+                                      "기한 안 준공": path["on_time"].map("{:.0%}".format),
+                                      "총비용(억)": (path["cost_p50"] / 1e8).round(0),
+                                      "시간 비용(억)": (path["extra_p50"] / 1e8).round(0),
+                                      "탄소(t)": path["co2_p50"].round(0)})
+                st.markdown("**병목 따라가기: 걸음마다 늘린 장비가 그때의 병목**")
+                st.dataframe(show[["step", "changed", "계획", "준공 P80(개월)", "기한 안 준공", "총비용(억)", "시간 비용(억)",
+                                   "탄소(t)"]].rename(columns={"step": "걸음", "changed": "늘린 장비"}),
+                             hide_index=True, use_container_width=True)
+                cap(f"계획 {out['n_evaluated']}개를 계산했다(같은 난수로 비교, 후보는 {n_screen}회, 파레토 앞면은 150회). 걸음 규칙: "
+                    "지체상금을 뺀 비용 1원당 P80 공기가 가장 많이 주는 장비를 하나 늘린다(지체상금은 상한에 닿으면 계획끼리 차이가 "
+                    "없어서 뺀다). 총비용 = 처리 원가 + 시간 비용(장비 대기·반입·현장 관리) + 지체상금. 세척 플랜트 대기비·반입비, "
+                    "현장 관리 인원·노임, 반출 거리는 근거가 약한 가정이라 추천 계획이 바뀔 수 있다. 추천 계획을 쓰려면 사이드바와 위 "
+                    "공정 계획의 장비 수를 바꾸고 '계산'을 누른다.")
     st.markdown('<div class="tip">근거를 찾은 값: 하루 8시간(근로기준법), 비 10 mm 중단(국토부 공사기간 가이드라인 예시), 되메움 '
                 '290 m³/일·조와 식재 인력 205인·일/ha(표준품셈), 식재 적기(표준시방서), 안정화 양생 7일(장항 토양 실험), 식생 정착 '
                 '2년(하자담보기간). 아직 출처 없는 가정: 야적장·반출 대기장 용량, 하루 반출 상한, 세척률 흔들림, 안정화 시험 기간·합격선·'

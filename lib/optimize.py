@@ -1,0 +1,126 @@
+"""장비 계획 최적화: ⑦ 공정 시뮬레이션을 계획마다 돌려 비용·공기·탄소를 비교한다 (시뮬레이션 기반 최적화).
+
+결정 변수: 세척 플랜트 수, 세척 교대(1·2), 굴착 조, 반출 조, 되메움 조, 안정화 조
+평가: 계획마다 같은 난수(같은 seed → 같은 날씨 연도·효율·단가)로 돌려, 계획 차이가 운이 아니라 계획 때문이게 한다
+  총비용 = 처리 원가(단가 × 물량) + 시간 비용(장비 대기·반입·현장 관리, lib/fleet.py) + 지체상금
+  공기 = 준공 P80 (10번 중 8번은 그 안에 끝나는 개월). 상한 안 미완료는 무한대
+  탄소 = 경유 + 전력 (lib/energy.py)
+찾는 방법
+  1. 병목 따라가기: 지금 계획에서 장비 하나씩(+1 조·기, 또는 2교대) 늘린 후보를 모두 평가하고, 지체상금을 뺀 비용
+     1원당 P80 공기가 가장 많이 주는 후보로 옮긴다. P80이 0.5개월 넘게 줄지 않으면 멈춘다. 각 걸음에서 늘린 장비가 그때의 병목이다
+  2. 지나온 모든 계획에서 (총비용, P80 공기)의 파레토 앞면을 고르고, 그 계획들을 더 많은 반복으로 다시 계산한다
+  3. 추천: 기한 안 준공 확률이 목표 이상인 계획 중 총비용이 가장 낮은 것 (없으면 총비용이 가장 낮은 것)
+"""
+import numpy as np
+import pandas as pd
+
+from lib import energy, fleet
+from lib import process_sim as ps
+
+KEYS = ("wash", "shift", "exc", "haul", "backfill", "stab")
+LABEL = {"wash": "세척 플랜트", "shift": "세척 2교대", "exc": "굴착 조", "haul": "반출 조", "backfill": "되메움 조",
+         "stab": "안정화 조"}
+MAX_UNITS = 6
+
+
+def apply(plan: dict, opts: dict, p: dict) -> tuple[dict, dict]:
+    oo = {**opts, "WASH_UNITS": plan["wash"], "WASH_SHIFTS": plan["shift"], "DISP_UNITS": plan["haul"],
+          "STAB_UNITS": plan["stab"]}
+    pp = {**p, "EXC_UNITS": plan["exc"], "BACKFILL_UNITS": plan["backfill"]}
+    return oo, pp
+
+
+def evaluate(plan: dict, units, opts, p, mp, costs, general, weather, n_runs: int, bid_won: float,
+             f: dict, e: dict, tariff, seed: int = 7) -> dict:
+    oo, pp = apply(plan, opts, p)
+    res = ps.simulate(units, oo, mp, costs, general, pp, weather, n_runs=n_runs, seed=seed, basis=oo["COST_BASIS"])
+    tc = fleet.time_costs(res, oo, pp, f, bid_won)
+    en = energy.account(res, oo, pp, e, f, tariff)
+    mo = res["months"]
+    done = np.isfinite(mo)
+    p80 = float(np.quantile(np.where(done, mo, np.inf), 0.8))
+    return {**plan, "runs": res["runs"], "months_p50": float(np.nanmedian(mo)) if done.mean() >= 0.5 else np.inf,
+            "months_p80": p80, "on_time": float((res["late_days"] <= 0).mean()), "unfinished": float((~done).mean()),
+            "cost_p50": float(np.median(tc["total"])), "cost_p90": float(np.quantile(tc["total"], 0.9)),
+            "direct_p50": float(np.median(res["cost"])), "extra_p50": float(np.median(tc["extra"])),
+            "penalty_p50": float(np.median(tc["penalty"])), "co2_p50": float(np.median(en["co2_t"])),
+            "mwh_p50": float(np.median(en["mwh"])), "elec_p50": float(np.median(en["elec_krw"]))}
+
+
+def neighbors(plan: dict, has: dict) -> list:
+    """장비 하나만 늘린 계획들. has = 그 공정이 쓰이는지 (세척·안정화가 없으면 늘리지 않음)."""
+    out = []
+    for k in KEYS:
+        if not has.get(k, True):
+            continue
+        q = dict(plan)
+        if k == "shift":
+            if plan["shift"] >= 2:
+                continue
+            q["shift"] = 2
+        else:
+            if plan[k] >= MAX_UNITS:
+                continue
+            q[k] = plan[k] + 1
+        out.append((k, q))
+    return out
+
+
+def pareto(df: pd.DataFrame, x: str = "cost_p50", y: str = "months_p80") -> pd.Series:
+    """x·y 둘 다 작을수록 좋은 파레토 앞면 표시."""
+    vals = df[[x, y]].to_numpy()
+    front = np.ones(len(df), bool)
+    for i in range(len(df)):
+        dom = (vals[:, 0] <= vals[i, 0]) & (vals[:, 1] <= vals[i, 1]) & ((vals[:, 0] < vals[i, 0]) | (vals[:, 1] < vals[i, 1]))
+        front[i] = not dom.any()
+    return pd.Series(front, index=df.index)
+
+
+def optimize(start: dict, units, opts, p, mp, costs, general, weather, bid_won: float, target: float = 0.8,
+             n_screen: int = 60, n_final: int = 200, max_steps: int = 8, progress=None) -> dict:
+    f, e, tariff = fleet.load_params(), energy.load_params(), energy.load_tariff()
+    has = {"wash": bool((units.method == "D").any()), "shift": bool((units.method == "D").any()),
+           "stab": bool((units.method == "B").any()), "exc": bool(np.isin(units.method, ["D", "F"]).any()),
+           "haul": bool(np.isin(units.method, ["D", "F"]).any()), "backfill": True}
+    seen = {}
+
+    def ev(plan, n):
+        key = (tuple(plan[k] for k in KEYS), n)
+        if key not in seen:
+            seen[key] = evaluate(plan, units, opts, p, mp, costs, general, weather, n, bid_won, f, e, tariff)
+        return seen[key]
+
+    cur = dict(start)
+    path = [{"step": 0, "changed": "시작", **ev(cur, n_screen)}]
+    for step in range(1, max_steps + 1):
+        cands = [(k, ev(q, n_screen)) for k, q in neighbors(cur, has)]
+        if progress:
+            progress(step / (max_steps + 1))
+        if not cands:
+            break
+        base = path[-1]
+        # 걸음 규칙: 지체상금을 뺀 비용(처리 원가 + 시간 비용)을 1원 더 쓸 때 P80 공기가 가장 많이 주는 장비를 늘린다.
+        # 지체상금은 상한(계약금액의 30%)에 닿으면 계획끼리 차이가 없어 걸음 규칙에서 뺀다 (총비용 비교에는 넣는다)
+        def gain(c):
+            dm = base["months_p80"] - c["months_p80"]
+            dc = (c["cost_p50"] - c["penalty_p50"]) - (base["cost_p50"] - base["penalty_p50"])
+            if not np.isfinite(dm):
+                dm = 1e6 if np.isfinite(c["months_p80"]) else 0.0
+            return dm / max(dc, 1e6) if dc > 0 else dm * 1e3
+        k, best = max(cands, key=lambda c: gain(c[1]))
+        if not (base["months_p80"] - best["months_p80"] > 0.5):
+            break
+        cur = {kk: best[kk] for kk in KEYS}
+        path.append({"step": step, "changed": LABEL[k], **best})
+    allp = pd.DataFrame([v for (key, n), v in seen.items() if n == n_screen])
+    allp["front"] = pareto(allp)
+    final = pd.DataFrame([ev({k: int(r[k]) for k in KEYS}, n_final) for _, r in allp[allp["front"]].iterrows()])
+    if progress:
+        progress(1.0)
+    ok = final[final["on_time"] >= target]
+    if len(ok):          # 목표를 맞추는 계획 중 총비용이 가장 낮은 것
+        rec = ok.sort_values("cost_p50").iloc[0].to_dict()
+    else:                # 아무 계획도 못 맞추면 가장 빠른 계획 (그 P80이 이 장비 범위에서 가능한 기한)
+        rec = final.sort_values(["months_p80", "cost_p50"]).iloc[0].to_dict()
+    return {"path": pd.DataFrame(path), "all": allp, "front": final.sort_values("cost_p50"), "recommended": rec,
+            "target_met": bool(len(ok)), "n_evaluated": len(seen)}

@@ -59,6 +59,7 @@ V2-DELAY_CAP_PCT-VALUE,100분의,30,계약금액 대비 %,SRC-LAW-DELAY2,,data/v
 V2-GA_RATE_PCT-VALUE,일반관리비율 (assumption),,,,,data/v2/general_params.csv?param_id=GA_RATE_PCT#value,true
 V2-SOIL_DENSITY_LB_PER_CY-VALUE,Density,2600,lb/CY,SRC-FRTR-WASHPDF,,data/v2/general_params.csv?param_id=SOIL_DENSITY_LB_PER_CY#value,false
 V2-WASH_UNITS-VALUE,세척 플랜트 수 (assumption),,,,,data/v2/general_params.csv?param_id=WASH_UNITS#value,true
+V2-WASH_SHIFTS-VALUE,세척 플랜트 교대 수 (assumption),,,,,data/v2/general_params.csv?param_id=WASH_SHIFTS#value,true
 V2-STAB_UNITS-VALUE,안정화 장비 조 수 (assumption),,,,,data/v2/general_params.csv?param_id=STAB_UNITS#value,true
 V2-DISP_RATE_T_HR-VALUE,굴착·반출 처리 속도 (1조) (assumption),,,,,data/v2/general_params.csv?param_id=DISP_RATE_T_HR#value,true
 V2-DISP_UNITS-VALUE,굴착·반출 장비 조 수 (assumption),,,,,data/v2/general_params.csv?param_id=DISP_UNITS#value,true
