@@ -24,10 +24,22 @@ def _secrets_file_exists() -> bool:
     return any(p.exists() for p in paths)
 
 
+PROJECT_SECRETS = Path(__file__).resolve().parent.parent / ".streamlit" / "secrets.toml"
+
+
 def secret(name: str) -> str | None:
-    """환경변수 → secrets.toml(있을 때만) 순서로 키를 찾는다. 없으면 None."""
+    """환경변수 → 프로젝트 .streamlit/secrets.toml → Streamlit secrets 순서로 키를 찾는다. 없으면 None.
+    서버를 다른 폴더에서 켜도(작업 폴더가 프로젝트가 아니어도) 프로젝트의 secrets.toml을 읽는다."""
     if os.environ.get(name):
         return os.environ[name]
+    if PROJECT_SECRETS.exists():
+        import tomllib
+        try:
+            v = tomllib.loads(PROJECT_SECRETS.read_text(encoding="utf-8")).get(name)
+            if v:
+                return str(v)
+        except Exception:
+            pass
     if not _secrets_file_exists():
         return None
     try:

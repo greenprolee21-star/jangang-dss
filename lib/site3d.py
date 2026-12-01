@@ -6,6 +6,7 @@ CARTO는 API 키가 필수이므로(https://github.com/CartoDB/basemap-styles) �
 이용 조건 (2026-10-16 확인):
 - EOxCloudless: 대학 과제 등 비상업 이용은 CC BY-NC-SA 4.0, 고객 납품·상업 대시보드는 EOX 상업 라이선스 필요.
   지정 문구를 지도 화면 안에 표시해야 한다 (https://cloudless.eox.at/documentation/license)
+- Esri World Imagery: 키 없이 쓰는 고해상도 영상. 지도 안에 출처(Esri, Maxar, Earthstar Geographics) 표시 필요
 - Terrain Tiles: 원자료 기관 표기 필요 (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 """
 import json
@@ -20,11 +21,13 @@ from lib.connectors import secret
 DATA = Path(__file__).resolve().parent.parent / "data"
 TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 SENTINEL = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg"
+ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
 CARTO = "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key="
 DEPTH_SCALE = 40       # 깊이 1 m를 높이 40 m로 그린다
 CORE_HALF_M = 16       # 코어 기둥 반폭(m). 클릭하기 쉽게 실제보다 굵게 그린다
 MAX_DEPTH = 2.0
 
+ESRI_CREDIT = ("항공·위성영상: Esri, Maxar, Earthstar Geographics, and the GIS User Community (<a href=\"https://www.esri.com/en-us/legal/terms/full-master-agreement\" target=\"_blank\">Esri 이용약관</a>)")
 EOX_CREDIT = ('<a href="https://cloudless.eox.at" target="_blank">EOxCloudless</a> by EOX IT Services GmbH '
               '(Contains modified Copernicus Sentinel data 2020)')
 TERRAIN_CREDIT = ('지형: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">Terrain Tiles</a> '
@@ -34,7 +37,8 @@ OSM_CREDIT = '© <a href="https://www.openstreetmap.org/copyright" target="_blan
 
 def basemaps() -> dict:
     """배경 이름 → (타일 URL, 지도 안에 표시할 출처 HTML)."""
-    out = {"위성영상 (Sentinel-2 10 m, 비상업 이용)": (SENTINEL, EOX_CREDIT)}
+    out = {"항공영상 (Esri World Imagery, 고해상도)": (ESRI, ESRI_CREDIT),
+           "위성영상 (Sentinel-2 10 m, 비상업 이용)": (SENTINEL, EOX_CREDIT)}
     vkey, ckey = secret("VWORLD_KEY"), secret("CARTO_KEY")
     if vkey:
         out = {"위성영상 (VWorld, 고해상도)": (f"https://api.vworld.kr/req/wmts/1.0.0/{vkey}/Satellite/{{z}}/{{y}}/{{x}}.jpeg",

@@ -1,0 +1,24 @@
+param_id,metal,label,low,high,unit,status,source_id,note
+CONC_AS_MEAN,As,장항 매입구역 표토 비소 평균,42.7,,mg/kg,sourced,SRC-YANG2014,Table 2 표토(0~15 cm) 평균. 다른 금속과 같은 시료
+CONC_PB_MEAN,Pb,장항 매입구역 표토 납 평균,127.8,,mg/kg,sourced,SRC-YANG2014,같은 표
+CONC_CU_MEAN,Cu,장항 매입구역 표토 구리 평균,79.4,,mg/kg,sourced,SRC-YANG2014,같은 표
+CONC_ZN_MEAN,Zn,장항 매입구역 표토 아연 평균,72.4,,mg/kg,sourced,SRC-YANG2014,같은 표
+CONC_CD_MEAN,Cd,장항 매입구역 표토 카드뮴 평균,0.7,,mg/kg,sourced,SRC-YANG2014,같은 표
+WASH_REM_CU,Cu,세척 구리 제거율 (장항 표토·혼합산),79.6,,%,sourced,SRC-CHO2020,실험실 1회 세척. 비소는 method_params의 WASH_EFF 범위를 쓴다
+WASH_REM_PB,Pb,세척 납 제거율 (장항 표토·혼합산),80.1,,%,sourced,SRC-CHO2020,같은 실험
+WASH_REM_ZN,Zn,세척 아연 제거율 (장항 표토·혼합산),71.2,,%,sourced,SRC-CHO2020,같은 실험. 카드뮴은 보고 없음이라 회수 계산에서 뺌
+LS_RATIO,-,세척 액고비,7,,L/kg,sourced,SRC-CHO2020,5 g 토양 / 35 mL 세척액
+ADS_QMAX_AS,As,철수산화물 흡착제 비소(V) 최대 흡착량,187.84,217.76,mg/g,sourced,SRC-WANG2022,pH 8 ~ pH 4. 실험실 신소재 값이라 실제 세척수(낮은 농도)에서는 더 작을 수 있음
+ADS_REGEN_AS,As,흡착제 NaOH 재생 비소 탈착률,85,,%,sourced,SRC-SORG2017,현장 4% NaOH 재생 around 85%
+ADS_CYCLES,As,흡착제 재사용 횟수,4,,회,sourced,SRC-WANG2022,4사이클 시험
+ADS_RETAIN,As,4사이클 후 비소(V) 제거 유지율,67,,%,sourced,SRC-WANG2022,more than 67% 이므로 하한으로 씀
+MEDIA_COST,As,흡착 매체 가격,100,600,$/ft³,sourced,SRC-SORG2017,around $100 to as high as $600 (미국 상수 처리용 매체)
+MEDIA_DENSITY,As,흡착 매체 겉보기 밀도,0.8,1.2,t/m³,assumption,,근거 없는 가정 (매체 부피와 무게 환산용)
+SCOR_REC,As,스코로다이트 침전 비소 회수율,87.3,99.7,%,sourced,SRC-QI2019,pH 1에서 3. 대표값 95.34%. 진한 폐산 실험이라 탈착 농축액에 적용
+SCOR_AS_PCT,As,스코로다이트 산물 비소 함량,29.5,,%,sourced,SRC-QI2019,pH 1.0 침전물 실측
+PRICE_AS,As,비소 금속 가격 2025 (99% 이상),1.85,,$/lb,sourced,SRC-USGS-AS2026,USGS MCS 2026 추정
+PRICE_CU,Cu,구리 가격 2025 (LME grade A cash),440,,¢/lb,sourced,SRC-USGS-CU2026,USGS MCS 2026 추정. 추출 텍스트에서 숫자 행이 라벨보다 한 줄 위에 있어 490(미국 생산자 음극 가격)과 헷갈리기 쉬움
+PRICE_ZN,Zn,아연 가격 2025 (LME cash),130,,¢/lb,sourced,SRC-USGS-ZN2026,USGS MCS 2026 추정
+PRICE_PB,Pb,납 가격 2025,106,,¢/lb,sourced,SRC-USGS-PB2026,USGS MCS 2026 추정
+PRICE_CD,Cd,카드뮴 가격 2025,3.90,,$/kg,sourced,SRC-USGS-CD2026,USGS MCS 2026 추정
+EFF_REC_OTHER,Cu/Pb/Zn,세척수에서 구리·납·아연 회수율,50,90,%,assumption,,근거 없는 가정 (확인한 1차 자료 없음). 결과가 이 값에 크게 달려 있음

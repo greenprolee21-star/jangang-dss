@@ -1,8 +1,12 @@
+.env
+.pytest_cache/
+.streamlit/secrets.toml
 .venv/
 __pycache__/
-.streamlit/secrets.toml
-.env
-verify/sources/
-verify/.local/
-.pytest_cache/
 data/external/
+data/v2/organs3d/
+static/organs/
+verify/.local/
+verify/sources/
+docs/screenshots/
+.claude/launch.json

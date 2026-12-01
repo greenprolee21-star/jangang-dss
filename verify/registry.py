@@ -20,6 +20,9 @@ REGISTERED = {"data/standards.csv": {"key": "substance", "columns": ["region1_mg
               "data/v2/unit_costs.csv": {"key": "cost_id", "columns": ["low", "high"]},
               "data/v2/general_params.csv": {"key": "param_id", "columns": ["value"]},
               "data/v2/janghang_measured_as.csv": {"key": "point_id", "columns": ["as_mgkg"]},
+              "data/v2/janghang_actuals.csv": {"key": "actual_id", "columns": ["value"]},
+              "data/v2/recycle_params.csv": {"key": "param_id", "columns": ["low", "high"]},
+              "data/v2/health_params.csv": {"key": "param_id", "columns": ["value"]},
               "data/v2/cost_references.csv": {"key": "ref_id",
                                               "columns": ["unit_krw_per_m3", "amount_100m_krw", "soil_m3", "waste_m3"]}}
 
