@@ -20,7 +20,10 @@
 보정 계수 SIZING_MARGIN (process_params.csv, 가정): 정적 계산은 공정이 서로 기다리지 않는다고 보지만 하루 단위 계산에서는
     굴착 → 야적 → 세척 → 되메움이 줄지어 늦어진다. 필요한 작업일에 이 계수를 곱해 장비 수를 정한다
     (scripts/calibrate_sizing.py로 기본 사례의 동적 계산에서 구한 값, 근거는 그 스크립트의 설명)
-상한: 화면 입력의 최댓값(세척 60기, 나머지 30조). 상한으로도 기한을 못 맞추면 상한 값과 그때의 정적 공기를 돌려준다.
+상한: 세척 플랜트는 한 현장에서 동시에 돌린 문헌 사례 최대 대수(method_params.csv WASH_PLANT_MAX = 5기, 런던 올림픽
+    공원 2010. 장항 매입구역·도쿄 도요스는 3기). 동시 대수를 제한한 지침은 찾지 못해 '사례 최대'를 상한으로 쓴다.
+    굴착·반출·되메움·안정화 조 수는 근거 있는 상한이 없어 화면 입력의 최댓값(30조)까지 계산으로 정한다.
+    상한으로도 기한을 못 맞추면 상한 값과 그때의 정적 공기를 돌려준다.
 원가 비교(compare): 단가는 총사업비 단가라 반입·현장 관리비를 더하지 않고, 기한 대비 공기 차이의 간접비(lib/fleet.schedule_delta,
     집행기준 제73조①, 일반관리비 제76조)만 더한다.
 """
@@ -35,10 +38,20 @@ from lib import process_sim as ps
 STAGES = ("wash", "exc", "haul", "backfill", "stab")
 LABEL = {"wash": "세척 플랜트", "exc": "굴착", "haul": "반출", "backfill": "되메움", "stab": "안정화"}
 UNIT = {"wash": "기", "exc": "조", "haul": "조", "backfill": "조", "stab": "조"}
-CAPS = {"wash": 60, "exc": 30, "haul": 30, "backfill": 30, "stab": 30}     # 화면 입력(app.py)의 최댓값과 같다
+CAPS = {"wash": 60, "exc": 30, "haul": 30, "backfill": 30, "stab": 30}     # 화면 입력(app.py)의 최댓값과 같다 (세척은 plant_max로 줄인다)
 WASH_DAY = ("wash",)                       # 비 오는 날에도 일하는 공정 (WASH_IN_RAIN=1일 때)
 EPS = 1e-9
 _DAYS_CACHE: dict = {}
+
+
+def plant_max(mp) -> int:
+    """세척 플랜트 상한 = 한 현장 동시 가동 문헌 사례 최대 대수 (method_params.csv WASH_PLANT_MAX)."""
+    return int(mp.loc["WASH_PLANT_MAX", "high"])
+
+
+def caps_for(mp) -> dict:
+    """공정별 장비 상한: 세척은 문헌 사례 최대, 나머지는 화면 입력 최댓값."""
+    return {**CAPS, "wash": min(CAPS["wash"], plant_max(mp))}
 
 
 def mid(mp, key: str) -> float:
@@ -136,7 +149,7 @@ def recommend(zones, combo: dict, mp, opts: dict, p: dict, weather=None, deadlin
     반환: counts(공정별 기·조, 안 쓰는 공정은 0), binding(가장 늦게 끝나는 공정), months(그 장비로 보정 공기, 개월),
     months_raw(보정 없는 정적 공기), attainable(상한 안에서 기한을 맞추나), limit(못 맞추면 막는 공정: 'cap', 그리고
     p에 HAUL_DAY_CAP_T를 넣은 민감도 계산에서만 'haul_day'), used, q(물량), rates, margin, deadline."""
-    caps = {**CAPS, **(caps or {})}
+    caps = {**caps_for(mp), **(caps or {})}
     deadline = float(opts["DEADLINE_MONTHS"] if deadline_months is None else deadline_months)
     margin = float(p.get("SIZING_MARGIN", 1.0) if margin is None else margin)
     q = quantities(zones, combo, mp, opts)
@@ -160,6 +173,13 @@ def recommend(zones, combo: dict, mp, opts: dict, p: dict, weather=None, deadlin
             limit[k] = "cap"
         counts[k] = int(max(1, min(need, top)))
     s_adj = schedule(q, counts, rates, days, p, opts, margin)
+    wash_m = s_adj["stage_months"].get("wash", 0.0)
+    if limit.get("wash") == "cap" and math.isfinite(wash_m) and wash_m > deadline + EPS:
+        # 세척 플랜트가 사례 최대에 막혀 기한을 넘기면, 나머지 장비는 기한이 아니라 세척이 끝나는 시점에 맞춰 잡는다
+        # (기한에 맞추면 세척을 기다리며 노는 장비만 늘어난다). 기한 판정(attainable·limit)은 원래 기한 기준 그대로
+        rest = recommend(zones, combo, mp, opts, p, weather, deadline_months=wash_m, margin=margin, caps=caps)
+        counts = {**rest["counts"], "wash": counts["wash"]}
+        s_adj = schedule(q, counts, rates, days, p, opts, margin)
     s_raw = schedule(q, counts, rates, days, p, opts, 1.0)
     sm = s_adj["stage_months"]
     binding = max(sm, key=sm.get) if sm else None

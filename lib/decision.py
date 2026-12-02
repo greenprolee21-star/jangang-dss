@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from lib import estimate as est
+from lib import estimate as est, sizing
 
 OBJECTIVES = {
     "cost": "비용 중심 · 원가 중앙값 최소",
@@ -48,8 +48,10 @@ class Conditions:
 UNIT_KEYS = {"D": "WASH_UNITS", "F": "DISP_UNITS", "B": "STAB_UNITS"}   # 공법 묶음 → 장비 수 키 (C는 장비로 못 줄인다)
 
 
-def size_units(sim: dict, opts: dict, max_units: int, q: float = 0.8, fastest: bool = False) -> dict:
-    """장비 1기·조 기준 공법별 개월(뽑기마다)에서, 기한 안에 끝낼 확률이 q가 되는 최소 장비 수 (상한 max_units).
+def size_units(sim: dict, opts: dict, max_units: int, q: float = 0.8, fastest: bool = False,
+               caps: dict | None = None) -> dict:
+    """장비 1기·조 기준 공법별 개월(뽑기마다)에서, 기한 안에 끝낼 확률이 q가 되는 최소 장비 수 (상한 max_units,
+    caps에 키별 상한이 있으면 그 값 — 세척 플랜트는 문헌 사례 최대 대수).
 
     정적 견적은 공법끼리 동시에 진행하고 개월 = 물량 ÷ (속도 × 장비 수)라서, 필요 장비 수 = ⌈개월 P80 ÷ 쓸 수 있는 개월⌉.
     쓸 수 있는 개월 = 기한 − 착수·준비 기간. fastest면 쓰는 공법의 장비를 모두 상한까지 둔다(기간 중심).
@@ -58,11 +60,12 @@ def size_units(sim: dict, opts: dict, max_units: int, q: float = 0.8, fastest: b
     out = {}
     for m, key in UNIT_KEYS.items():
         g = sim["groups"][m]
+        top = min(int(max_units), int((caps or {}).get(key, max_units)))
         if np.any(g) and fastest:
-            out[key] = int(max_units)
+            out[key] = top
         elif np.any(g):
             per_one = float(np.quantile(g, q)) * opts[key]          # 지금 장비 수로 계산된 개월 → 1기·조 개월
-            out[key] = int(min(max(np.ceil(per_one / avail), 1), max_units))
+            out[key] = int(min(max(np.ceil(per_one / avail), 1), top))
         else:
             out[key] = 1
     return out
@@ -76,7 +79,7 @@ def metrics(zones, combo: dict, mp, costs, general, opts: dict, n: int = 600, ma
     sim = est.simulate(zones, combo, mp, costs, general, opts, n=n)
     units = {k: int(opts[k]) for k in UNIT_KEYS.values()}
     if max_units:
-        units = size_units(sim, opts, max_units, fastest=fastest)
+        units = size_units(sim, opts, max_units, fastest=fastest, caps={"WASH_UNITS": sizing.plant_max(mp)})
         sim = est.simulate(zones, combo, mp, costs, general, {**opts, **units}, n=n)
     c, mo = sim["cost"], sim["months"]
     vol = {z.zone_id: z.volume_m3 for z in zones if z.volume_m3 > 0}
@@ -165,7 +168,8 @@ def best_by_each(df: pd.DataFrame, cond: Conditions, df_fast: pd.DataFrame | Non
 # ---------------- 세 가지 모드 (화면에서는 이것만 고른다) ----------------
 # 사용자는 비용·기간·정책 중 하나만 고르고, 나머지 조건은 아래 기본값(가정)을 쓴다. 기본값은 화면에 그대로 보여준다.
 MIN_SUCCESS = 0.8      # 기준·기한 달성 확률 하한 (가정: 열에 여덟 번은 맞추는 계획)
-MAX_UNITS = 10         # 공법마다 장비 상한 (가정)
+MAX_UNITS = 30         # 반출·안정화·굴착·되메움 조 수의 계산 상한 = 화면 입력 최댓값(lib/sizing.CAPS). 근거 있는 동시 투입
+                       # 상한이 없어 이 값으로 막지 않고 기한에 맞춰 계산한다. 세척 플랜트만 문헌 사례 최대(WASH_PLANT_MAX, 5기)
 MODES = {
     "cost": {"label": "비용 중심", "objective": "value", "fastest": False,
              "goal": "기준을 맞출 것으로 기대되는 1 m³당 원가가 가장 낮은 공정",
@@ -188,6 +192,16 @@ def support_units(row, opts: dict, p: dict, max_units: int = MAX_UNITS) -> dict:
     bf = row["refill_m3"] / (p["BACKFILL_M3_DAY"] * days)
     return {"EXC_UNITS": int(min(max(np.ceil(exc), 1), max_units)),
             "BACKFILL_UNITS": int(min(max(np.ceil(bf), 1), max_units))}
+
+
+def support_crews(zones, combo: dict, mp, opts: dict, p: dict, finish_months: float) -> dict:
+    """굴착·되메움 조 수를 lib/sizing.py(장항 30년 일강수 작업 가능일 + 보정 SIZING_MARGIN, 반출·안정화 구역도 되메움)로
+    정한다. finish_months = 그 배정이 끝날 것으로 보는 개월(기한, 세척 플랜트가 사례 최대에 막혀 더 걸리면 그 공기).
+    support_units는 비 오는 날을 빼지 않고 세척 구역 합격토만 되메움으로 세어 조 수를 적게 잡았다."""
+    fm = float(finish_months) if np.isfinite(finish_months) else float(opts["DEADLINE_MONTHS"])
+    rec = sizing.recommend(zones, combo, mp, opts, p, deadline_months=max(fm, float(opts["DEADLINE_MONTHS"])))
+    return {"EXC_UNITS": int(max(rec["counts"].get("exc", 0), 1)),
+            "BACKFILL_UNITS": int(max(rec["counts"].get("backfill", 0), 1))}
 
 
 def mode_conditions(mode: str, methods=("D", "F", "C", "B")) -> Conditions:

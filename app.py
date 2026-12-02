@@ -187,7 +187,13 @@ def rec_note(rec: dict) -> str:
     """기한을 못 맞출 때 덧붙이는 말."""
     if rec["attainable"]:
         return ""
-    why = ("하루 반출 상한" if "haul_day" in rec["limit"].values() else "장비 입력 상한") if rec["limit"] else "장비 상한"
+    lim = rec["limit"]
+    if "haul_day" in lim.values():
+        why = "하루 반출 상한"
+    elif lim.get("wash") == "cap":
+        why = f"세척 플랜트 사례 최대 {sizing.plant_max(mp)}기"
+    else:
+        why = "장비 입력 상한" if lim else "장비 상한"
     mo = f"약 {rec['months']:,.0f}개월" if np.isfinite(rec["months"]) else "상한 초과"
     return f" · 기한 불가({why}), 이 장비로 {mo}"
 
@@ -230,12 +236,15 @@ with st.sidebar:
         f"{', 가장 늦게 끝나는 공정 ' + sizing.LABEL[REC['binding']] if REC['binding'] else ''}){rec_note(REC)}. "
         f"조합 {' / '.join(f'{k}:{v}' for k, v in REC_COMBO.items())} 기준 · 아래 입력의 기본값. 하루 반출량은 반출 장비 "
         "능력까지만 본다(반출 상한은 출처가 없어 뺌)."
+        + (f" 세척 플랜트는 한 현장에서 동시에 돌린 문헌 사례 최대 {sizing.plant_max(mp)}기(런던 올림픽 공원 2010)까지만 둔다"
+           "(장항 매입구역·도쿄 도요스는 3기, 도요스는 24시간 가동)." if REC["used"]["wash"] else "")
         + (f" 민감도: 하루 반출 상한 {P_DEF['HAUL_DAY_CAP_SENS_T']:,.0f} t(출처 없는 가정)을 두면 "
            + ("추천이 같다." if REC_HCAP["counts"] == REC["counts"] and REC_HCAP["attainable"] == REC["attainable"]
               else f"{sizing.text(REC_HCAP)}{rec_note(REC_HCAP) or ', 기한 가능'}.") if REC_HCAP else ""))
-    wash_units = st.number_input("세척 플랜트 수 (기)", 1, 60, REC_N["wash"],
+    wash_units = st.number_input("세척 플랜트 수 (기)", 1, sizing.plant_max(mp), min(REC_N["wash"], sizing.plant_max(mp)),
                                  help=f"1기 처리 속도 {mp.loc['WASH_RATE', 'low']:g}~{mp.loc['WASH_RATE', 'high']:g} t/hr "
-                                      "(FRTR 비용모델·상용 플랜트 사양). 기본값은 위 추천값")
+                                      "(FRTR 비용모델·상용 플랜트 사양). 기본값은 위 추천값. 최댓값은 한 현장 동시 가동 문헌 "
+                                      f"사례 최대 {sizing.plant_max(mp)}기(런던 2010. 장항 매입구역·도쿄 도요스 3기)")
     disp_units = st.number_input("굴착·반출 장비 조 수", 1, 30, REC_N["haul"],
                                  help=f"1조 {D['DISP_RATE_T_HR']:g} t/hr (출처 없는 가정값). 기본값은 위 추천 반출 조 수")
     stab_units = st.number_input("안정화 장비 조 수", 1, 30, REC_N["stab"],
@@ -422,7 +431,7 @@ if page == "⓪ 최적 공정 찾기":
             for k in MODE_KEYS)
         st.markdown(f'<div class="t-title" style="margin-top:28px">어떤 걸 가장 중요하게 볼까요?</div>'
                     f'<div class="t-sub">고르면 {4 ** len(zcols)}가지 방법을 모두 계산해서 가장 좋은 하나를 골라 드려요'
-                    f'{info(f"자동 조건(가정): 기준·기한 달성 확률 {dc.MIN_SUCCESS:.0%} 이상, 공법 4개 모두 사용, 장비는 공법마다 최대 {dc.MAX_UNITS}기·조, 정책 점수 가중치 같음. 맞추는 배정이 없으면 가장 높은 달성 확률까지 낮춰 고르고 알려 줍니다.")}</div>'
+                    f'{info(f"자동 조건(가정): 기준·기한 달성 확률 {dc.MIN_SUCCESS:.0%} 이상, 공법 4개 모두 사용, 세척 플랜트는 한 현장 동시 가동 문헌 사례 최대 {sizing.plant_max(mp)}기(런던 2010)까지, 굴착·반출·되메움·안정화 조 수는 근거 있는 상한이 없어 기한에 맞춰 계산(입력 최댓값 {dc.MAX_UNITS}조), 정책 점수 가중치 같음. 맞추는 배정이 없으면 가장 높은 달성 확률까지 낮춰 고르고 알려 줍니다.")}</div>'
                     f'<div class="rows" style="max-width:720px">{rows_html}</div>'
                     f'<div class="t-hint">위에서 고르고 <b>계산하기</b>를 눌러 주세요 · 1~3분 걸려요</div>',
                     unsafe_allow_html=True)
@@ -447,7 +456,7 @@ if page == "⓪ 최적 공정 찾기":
         for _, r in top3.iterrows():
             combo_r = {z: r[z] for z in zcols}
             o2 = {**OPTS, **{k: int(r[k]) for k in dc.UNIT_KEYS.values()}}
-            sup = dc.support_units(r, OPTS, PPd)
+            sup = dc.support_crews(zones, combo_r, mp, o2, PPd, r["months_p90"])   # 날씨·보정 반영 (lib/sizing.py)
             dy = dyn_summary(tuple(sorted(combo_r.items())), tuple(sorted(o2.items())), conc_src, depth, 150,
                              tuple(sorted(sup.items())))
             if dy is None:
@@ -489,8 +498,9 @@ if page == "⓪ 최적 공정 찾기":
     if used_min < dc.MIN_SUCCESS:
         warn_txt.append(f"달성 확률 {dc.MIN_SUCCESS:.0%}를 맞추는 배정이 없어 가장 높은 확률({used_min:.0%}) 배정 중에서 골랐습니다.")
     if not met:
-        warn_txt.append(f"하루 단위 계산(날씨·야적장·반출 용량)으로는 장비를 최대 {opt_mod.MAX_UNITS}까지 늘려도 기한 안 준공 확률 "
-                        f"{target:.0%}를 못 맞춥니다.")
+        warn_txt.append(f"하루 단위 계산(날씨·야적장·반출 용량)으로는 세척 플랜트를 문헌 사례 최대 {sizing.plant_max(mp)}기까지, "
+                        f"나머지 장비를 {opt_mod.MAX_UNITS}조까지 늘려도 기한 안 준공 확률 {target:.0%}를 못 맞춥니다. "
+                        "도쿄 도요스는 플랜트를 24시간 가동했습니다(도쿄도 2012).")
     pill = (f'<span class="pill ok"{tip("하루 단위 공정 시뮬레이션에서 기한 안에 끝난 비율이 목표 이상")}>✓ 기한 안에 끝날 확률 '
             f'{plan["on_time"]:.0%}</span>' if on_time_ok else
             f'<span class="pill warn"{tip(" ".join(warn_txt) or "기한 안 준공 확률이 목표보다 낮음")}>! 기한 안에 끝날 확률 '
@@ -855,7 +865,7 @@ elif page == "③ 조합 비교":
         "302억 원) 반입비·현장 관리비·일반관리비를 다시 더하지 않는다. 공기 차이 간접비 = (정적 공기 − 기한 "
         f"{deadline}개월) × 간접노무 인원 × 월 임금 × (1 + 일반관리비율)이며(정부 입찰·계약 집행기준 제73조①·제76조, 인원·임금은 "
         "가정, 기한을 단가의 기준 공기로 본 것도 가정), 기한보다 빠르면 음수다. 지체상금·장비 유휴비는 빠져 있다(⑦ 화면). "
-        "'추천 장비로 기한'은 장비 입력 상한까지 넣은 보정 공기로 본 판정이다. 계산 속도를 위해 600회 반복이며, ④ 화면은 사이드바에서 "
+        f"'추천 장비로 기한'은 세척 플랜트 문헌 사례 최대 {sizing.plant_max(mp)}기·나머지 장비 입력 상한까지 넣은 보정 공기로 본 판정이다. 계산 속도를 위해 600회 반복이며, ④ 화면은 사이드바에서 "
         "고른 횟수와 장비 수로 다시 계산한다.")
     st.session_state["best_combo"] = {z: best.iloc[0][z] for z in ZMAP if z in best.columns}
 
@@ -1669,7 +1679,8 @@ elif page == "⑦ 공정 시뮬레이션":
                 ]), unsafe_allow_html=True)
                 if not out["target_met"]:
                     st.warning(f"장비를 늘려도 기한 {deadline}개월 안 준공 확률 {target:.0%}를 맞추는 계획이 없습니다. 이 장비 범위"
-                               f"(조·기마다 최대 {opt_mod.MAX_UNITS}, 출발 계획이 더 크면 그 값)에서 가장 빠른 계획의 P80은 "
+                               f"(세척 플랜트는 문헌 사례 최대 {sizing.plant_max(mp)}기, 나머지는 조마다 최대 "
+                               f"{opt_mod.MAX_UNITS})에서 가장 빠른 계획의 P80은 "
                                f"{rec['months_p80']:,.0f}개월입니다.")
                 allp, front, path = out["all"], out["front"], out["path"]
                 fig = go.Figure()

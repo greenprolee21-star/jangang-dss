@@ -90,3 +90,21 @@ def test_support_units_grow_with_volume_and_shrink_with_longer_deadline():
     long_ = dc.support_units(r, {**o, "DEADLINE_MONTHS": 120}, p, max_units=60)
     assert short["EXC_UNITS"] >= long_["EXC_UNITS"] >= 1 and short["BACKFILL_UNITS"] >= long_["BACKFILL_UNITS"] >= 1
     assert r["refill_m3"] <= r["dig_m3"]                 # 되메우는 흙은 판 흙보다 많을 수 없다
+
+
+def test_wash_plants_capped_at_case_max_and_crews_follow_finish_time():
+    """세척 플랜트는 문헌 사례 최대(5기)를 넘지 않는다. 굴착·되메움 조 수(support_crews, 날씨·보정 반영)는
+    끝나는 시점이 늦을수록 줄고, 비 오는 날을 빼지 않던 support_units보다 적지 않다."""
+    from dataclasses import replace
+    from lib import process_sim as ps, sizing
+    zones, mp, costs, general, o = _setup()
+    big = [replace(z, volume_m3=z.volume_m3 * 3000) for z in zones]
+    combo = {"Z1": "D", "Z2": "D", "Z3": "D"}
+    m = dc.metrics(big, combo, mp, costs, general, o, n=200, max_units=30, fastest=True)
+    assert m["WASH_UNITS"] == sizing.plant_max(mp) == 5
+    p = ps.load_params()
+    soon = dc.support_crews(big, combo, mp, o, p, o["DEADLINE_MONTHS"])
+    late = dc.support_crews(big, combo, mp, o, p, o["DEADLINE_MONTHS"] * 3)
+    assert soon["BACKFILL_UNITS"] >= late["BACKFILL_UNITS"] >= 1 and soon["EXC_UNITS"] >= late["EXC_UNITS"] >= 1
+    old = dc.support_units(m, o, p, max_units=30)
+    assert soon["EXC_UNITS"] >= old["EXC_UNITS"] and soon["BACKFILL_UNITS"] >= old["BACKFILL_UNITS"]

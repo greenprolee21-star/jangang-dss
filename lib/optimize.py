@@ -16,13 +16,19 @@
 import numpy as np
 import pandas as pd
 
-from lib import energy, fleet
+from lib import energy, fleet, sizing
 from lib import process_sim as ps
 
 KEYS = ("wash", "shift", "exc", "haul", "backfill", "stab")
 LABEL = {"wash": "세척 플랜트", "shift": "세척 2교대", "exc": "굴착 조", "haul": "반출 조", "backfill": "되메움 조",
          "stab": "안정화 조"}
-MAX_UNITS = 6
+# 장비 상한: 세척 플랜트는 한 현장 동시 가동 문헌 사례 최대(method_params.csv WASH_PLANT_MAX, 5기), 나머지는 근거 있는 상한이
+# 없어 화면 입력 최댓값(lib/sizing.CAPS, 30조)까지 늘릴 수 있게 둔다 (예전 값 6은 근거가 없었다)
+MAX_UNITS = sizing.CAPS["exc"]
+
+
+def unit_caps(mp) -> dict:
+    return sizing.caps_for(mp)
 
 
 def apply(plan: dict, opts: dict, p: dict) -> tuple[dict, dict]:
@@ -49,8 +55,9 @@ def evaluate(plan: dict, units, opts, p, mp, costs, general, weather, n_runs: in
             "mwh_p50": float(np.median(en["mwh"])), "elec_p50": float(np.median(en["elec_krw"]))}
 
 
-def neighbors(plan: dict, has: dict) -> list:
-    """장비 하나만 늘린 계획들. has = 그 공정이 쓰이는지 (세척·안정화가 없으면 늘리지 않음)."""
+def neighbors(plan: dict, has: dict, caps: dict | None = None) -> list:
+    """장비 하나만 늘린 계획들. has = 그 공정이 쓰이는지 (세척·안정화가 없으면 늘리지 않음). caps = 공정별 상한."""
+    caps = caps or {k: MAX_UNITS for k in KEYS}
     out = []
     for k in KEYS:
         if not has.get(k, True):
@@ -61,7 +68,7 @@ def neighbors(plan: dict, has: dict) -> list:
                 continue
             q["shift"] = 2
         else:
-            if plan[k] >= MAX_UNITS:
+            if plan[k] >= caps.get(k, MAX_UNITS):
                 continue
             q[k] = plan[k] + 1
         out.append((k, q))
@@ -85,6 +92,8 @@ def optimize(start: dict, units, opts, p, mp, costs, general, weather, bid_won: 
            "stab": bool((units.method == "B").any()), "exc": bool(np.isin(units.method, ["D", "F"]).any()),
            "haul": bool(np.isin(units.method, ["D", "F"]).any()), "backfill": True}
     seen = {}
+    caps = unit_caps(mp)
+    start = {**start, "wash": min(int(start["wash"]), caps["wash"])}     # 출발 계획도 사례 최대를 넘지 않게
 
     def ev(plan, n):
         key = (tuple(plan[k] for k in KEYS), n)
@@ -95,7 +104,7 @@ def optimize(start: dict, units, opts, p, mp, costs, general, weather, bid_won: 
     cur = dict(start)
     path = [{"step": 0, "changed": "시작", **ev(cur, n_screen)}]
     for step in range(1, max_steps + 1):
-        cands = [(k, ev(q, n_screen)) for k, q in neighbors(cur, has)]
+        cands = [(k, ev(q, n_screen)) for k, q in neighbors(cur, has, caps)]
         if progress:
             progress(step / (max_steps + 1))
         if not cands:

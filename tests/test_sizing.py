@@ -37,7 +37,7 @@ def test_more_volume_or_shorter_deadline_never_needs_fewer_units(combo):
 
 @pytest.mark.parametrize("combo", COMBOS)
 def test_counts_meet_static_capacity_and_are_the_smallest_such(combo):
-    rec, zs, mp, o, p, w = _rec(combo, scale=40)
+    rec, zs, mp, o, p, w = _rec(combo, scale=15)          # 세척 플랜트 사례 최대(5기) 안에서 기한을 맞추는 물량
     assert rec["attainable"]
     days = sizing.workable_days(o, p, w)
     end = int(rec["deadline"] * 365.25 / 12) - 1
@@ -79,12 +79,13 @@ def test_reject_haul_follows_median_wash_efficiency():
 
 
 def test_caps_and_haul_day_limit_are_respected():
-    rec, *_ = _rec({"Z1": "D", "Z2": "D", "Z3": "F"}, scale=20000, deadline=6)
+    rec, _, mp0, *_ = _rec({"Z1": "D", "Z2": "D", "Z3": "F"}, scale=20000, deadline=6)
     assert not rec["attainable"]
     for k in sizing.STAGES:
-        assert rec["counts"][k] <= sizing.CAPS[k]
+        assert rec["counts"][k] <= sizing.caps_for(mp0)[k]
     assert "haul_day" not in rec["limit"].values()                           # 기본 계산에는 하루 반출 상한이 없다
-    assert rec["counts"]["haul"] == sizing.CAPS["haul"] and rec["limit"].get("haul") == "cap"
+    haul_only, *_ = _rec({"Z1": "F", "Z2": "F", "Z3": "F"}, scale=20000, deadline=6)   # 세척 없이 반출만 (플랜트 상한과 무관)
+    assert haul_only["counts"]["haul"] == sizing.CAPS["haul"] and haul_only["limit"].get("haul") == "cap"
     # 민감도: 출처 없는 상한(HAUL_DAY_CAP_SENS_T)을 넣으면 그 상한을 채우는 조 수까지만 추천하고 하루 반출 상한으로 막힌다
     zs, mp, _, _, o, p, w = _case(20000, 6)
     sens = sizing.haul_cap_sensitivity(zs, {"Z1": "D", "Z2": "D", "Z3": "F"}, mp, o, p, w)
@@ -92,8 +93,26 @@ def test_caps_and_haul_day_limit_are_respected():
     assert sens["counts"]["haul"] <= haul_max and sens["limit"].get("haul") == "haul_day"
     assert sizing.haul_cap_sensitivity(zs, {"Z1": "B", "Z2": "B", "Z3": "B"}, mp, o, p, w) is None   # 반출 없음
     capped, *_ = _rec({"Z1": "D", "Z2": "D", "Z3": "D"}, scale=20000, deadline=6)
-    assert capped["counts"]["wash"] == sizing.CAPS["wash"] and capped["limit"].get("wash") == "cap"
+    assert capped["counts"]["wash"] == sizing.plant_max(mp0) and capped["limit"].get("wash") == "cap"
     assert capped["months"] > 6
+
+
+def test_wash_plants_never_exceed_literature_case_max():
+    """세척 플랜트 상한 = 한 현장 동시 가동 문헌 사례 최대(method_params WASH_PLANT_MAX, 5기). 나머지 공정은 입력 상한."""
+    rec, _, mp, *_ = _rec({"Z1": "D", "Z2": "D", "Z3": "D"}, scale=3000, deadline=12)
+    assert sizing.plant_max(mp) == 5
+    assert rec["counts"]["wash"] == 5 and rec["limit"].get("wash") == "cap" and not rec["attainable"]
+    assert sizing.caps_for(mp)["backfill"] == sizing.CAPS["backfill"]           # 굴착·되메움 등은 사례 상한이 없다
+    # 플랜트가 막히면 나머지 장비는 세척이 끝나는 시점에 맞춘다: 기한에 맞춘 것보다 적고, 세척보다 늦게 끝나지 않는다
+    zs, mp_, _, _, o, p, w = _case(3000, 12)
+    to_deadline = sizing.recommend(zs, {"Z1": "D", "Z2": "D", "Z3": "D"}, mp_, o, p, w, caps={"wash": 60})
+    assert rec["counts"]["backfill"] <= to_deadline["counts"]["backfill"]
+    assert rec["months"] <= rec["stage_months"]["wash"] + 1.0
+    from lib import optimize as opt
+    assert opt.unit_caps(mp)["wash"] == 5
+    plan = {"wash": 5, "shift": 1, "exc": 3, "haul": 3, "backfill": 3, "stab": 1}
+    grown = {k for k, _ in opt.neighbors(plan, {}, opt.unit_caps(mp))}
+    assert "wash" not in grown and {"exc", "haul", "backfill"} <= grown          # 플랜트는 더 못 늘리고 나머지는 늘린다
 
 
 def test_two_shifts_and_margin_move_plant_count_the_right_way():

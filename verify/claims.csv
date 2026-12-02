@@ -161,3 +161,5 @@ V2-DEPTH-KECO2017_TOTAL-AREA,오염면적,1123673,㎡,SRC-KECO2017,,data/v2/dept
 V2-DEPTH-KECO2017_TOTAL-SOIL,정화대상토량,704602,㎥,SRC-KECO2017,,data/v2/depth_references.csv?ref_id=KECO2017_TOTAL#soil,false
 V2-DEPTH-ME2012_4KM-AREA,오염면적,2239,천㎡,SRC-ME2012,,data/v2/depth_references.csv?ref_id=ME2012_4KM#area,false
 V2-DEPTH-ME2012_4KM-SOIL,오염토양량,943,천㎥,SRC-ME2012,,data/v2/depth_references.csv?ref_id=ME2012_4KM#soil,false
+V2-WASH_PLANT_MAX-LOW,soil-washing machines,5,기,SRC-ODA2010-SOILWASH,,data/v2/method_params.csv?param_id=WASH_PLANT_MAX#low,false
+V2-WASH_PLANT_MAX-HIGH,soil-washing machines,5,기,SRC-ODA2010-SOILWASH,,data/v2/method_params.csv?param_id=WASH_PLANT_MAX#high,false
