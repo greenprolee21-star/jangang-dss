@@ -52,6 +52,21 @@ def zones_from_kriging(conc: np.ndarray, standard: float, cell_ha: float, depth_
     return out
 
 
+# ESA WorldCover 2021 분류 코드 중 흙을 퍼서 정화하는 대상이 아닌 땅 (lib/plume.py load_landcover와 같은 격자)
+COVER_EXCLUDE = {50: "시가지", 80: "수면"}
+
+
+def cover_excluded(conc: np.ndarray, standard: float, classes: np.ndarray, cell_ha: float,
+                   codes: dict = COVER_EXCLUDE) -> tuple[np.ndarray, dict]:
+    """토지피복이 codes인 칸을 뺀 농도 격자(NaN)와, 기준 초과 칸 중 뺀 면적(ha, 분류별).
+    시가지(도로·건물·제련소 부지)는 포장·건물이 덮개 역할을 해 철거 때 따로 다루고, 수면은 흙이 아니라고 보는 가정."""
+    assert classes.shape == conc.shape, "토지피복 격자가 농도 격자와 다르다"
+    drop = np.isin(classes, list(codes))
+    over = np.where(np.isnan(conc), False, conc > standard)
+    area = {name: float((over & (classes == k)).sum() * cell_ha) for k, name in codes.items()}
+    return np.where(drop, np.nan, conc), area
+
+
 def kriged_as(samples, lats, lons, land) -> np.ndarray:
     """v1 크리깅(로그 농도 정규 크리깅)의 비소 예측 중앙값 격자."""
     k = field.krige(samples, "As", lats, lons, land)

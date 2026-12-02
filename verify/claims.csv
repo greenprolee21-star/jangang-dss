@@ -30,6 +30,8 @@ PARAM-CAL_AS_MAX,Janghang smelter showed the As concentrations,169.8,mg/kg,PARAM
 PARAM-CAL_AS_MEAN,Countermeasure Standards,42.7,mg/kg,PARAM-JANGHANG_FIELD,,data/model_params.csv?param_id=CAL_AS_MEAN#value,false
 V2-WASH_EFF-LOW,세척,12.3,%,PARAM-WASH_EFF,,data/v2/method_params.csv?param_id=WASH_EFF#low,false
 V2-WASH_EFF-HIGH,As,70.5,%,SRC-CHO2020,,data/v2/method_params.csv?param_id=WASH_EFF#high,false
+V2-WASH_FINES-LOW,incoming material,10,%,SRC-BOSKALIS,,data/v2/method_params.csv?param_id=WASH_FINES#low,false
+V2-WASH_FINES-HIGH,incoming material,20,%,SRC-BOSKALIS,,data/v2/method_params.csv?param_id=WASH_FINES#high,false
 V2-STAB_RED-LOW,안정화제,29.0,%,SRC-AHN2017,,data/v2/method_params.csv?param_id=STAB_RED#low,false
 V2-STAB_RED-HIGH,magnetite,86,%,PARAM-BIOCHAR_STAB,,data/v2/method_params.csv?param_id=STAB_RED#high,false
 V2-PHYTO_RM-HIGH,phytoextraction rates,5,kg/ha·년,SRC-MATZEN2022,,data/v2/method_params.csv?param_id=PHYTO_RM#high,false
@@ -66,7 +68,6 @@ V2-DISP_UNITS-VALUE,굴착·반출 장비 조 수 (assumption),,,,,data/v2/gener
 V2-HOURS_PER_DAY-VALUE,1일의 근로시간은 휴게시간을 제외하고 8시간을 초과할 수 없다,8,시간,SRC-LAW-LSA,제50조②,data/v2/general_params.csv?param_id=HOURS_PER_DAY#value,false
 V2-DAYS_PER_WEEK-VALUE,Days of Operation per Week,5,일,SRC-FRTR-WASHPDF,,data/v2/general_params.csv?param_id=DAYS_PER_WEEK#value,false
 V2-WEEKS_PER_YEAR-VALUE,Weeks of Operation per Year,42,주,SRC-FRTR-WASHPDF,,data/v2/general_params.csv?param_id=WEEKS_PER_YEAR#value,false
-V2-DEPTH_M-VALUE,정화 깊이 (assumption),,,,,data/v2/general_params.csv?param_id=DEPTH_M#value,true
 V2-DEADLINE_MONTHS-VALUE,발주처 준공 기한 (assumption),,,,,data/v2/general_params.csv?param_id=DEADLINE_MONTHS#value,true
 V2-MOBILIZATION_MONTHS-VALUE,착수·준비 기간 (assumption),,,,,data/v2/general_params.csv?param_id=MOBILIZATION_MONTHS#value,true
 V2-JANGHANG_WASH_2017-UNIT_KRW_PER_M3,정화단가,235660,,SRC-KECO2017,,data/v2/cost_references.csv?ref_id=JANGHANG_WASH_2017#unit_krw_per_m3,false
@@ -94,3 +95,11 @@ V2-MEAS-A-S3,S3,155,mg/kg,SRC-AHN2017,,data/v2/janghang_measured_as.csv?point_id
 V2-MEAS-A-J1,J1,233,mg/kg,SRC-AHN2017,,data/v2/janghang_measured_as.csv?point_id=A-J1#as_mgkg,false
 V2-MEAS-A-J2,J2,58,mg/kg,SRC-AHN2017,,data/v2/janghang_measured_as.csv?point_id=A-J2#as_mgkg,false
 V2-MEAS-A-J3,J3,213,mg/kg,SRC-AHN2017,,data/v2/janghang_measured_as.csv?point_id=A-J3#as_mgkg,false
+V2-DEPTH-KECO2017_NONPURCHASE-AREA,비매입구역,225784,㎡,SRC-KECO2017,,data/v2/depth_references.csv?ref_id=KECO2017_NONPURCHASE#area,false
+V2-DEPTH-KECO2017_NONPURCHASE-SOIL,비매입구역,206172,㎥,SRC-KECO2017,,data/v2/depth_references.csv?ref_id=KECO2017_NONPURCHASE#soil,false
+V2-DEPTH-KECO2017_PURCHASE-AREA,매입구역,897889,㎡,SRC-KECO2017,,data/v2/depth_references.csv?ref_id=KECO2017_PURCHASE#area,false
+V2-DEPTH-KECO2017_PURCHASE-SOIL,매입구역,498430,㎥,SRC-KECO2017,,data/v2/depth_references.csv?ref_id=KECO2017_PURCHASE#soil,false
+V2-DEPTH-KECO2017_TOTAL-AREA,오염면적,1123673,㎡,SRC-KECO2017,,data/v2/depth_references.csv?ref_id=KECO2017_TOTAL#area,false
+V2-DEPTH-KECO2017_TOTAL-SOIL,정화대상토량,704602,㎥,SRC-KECO2017,,data/v2/depth_references.csv?ref_id=KECO2017_TOTAL#soil,false
+V2-DEPTH-ME2012_4KM-AREA,오염면적,2239,천㎡,SRC-ME2012,,data/v2/depth_references.csv?ref_id=ME2012_4KM#area,false
+V2-DEPTH-ME2012_4KM-SOIL,오염토양량,943,천㎥,SRC-ME2012,,data/v2/depth_references.csv?ref_id=ME2012_4KM#soil,false

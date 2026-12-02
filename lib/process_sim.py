@@ -4,14 +4,21 @@
 정적 견적(lib/estimate.py, 물량 ÷ 속도)과 같은 효율·속도·단가 범위를 쓰되, 시간 순서와 용량 한계를 넣는다.
 
 흙의 계통
-    굴착 ─(세척 공법 흙)→ 야적장 → 세척 플랜트 ─ 합격 → 되메움
-      └─(반출 공법 흙)→ 반출 대기 ←── 불합격 ──┘
+    굴착 ─(세척 공법 흙)→ 야적장 → 세척 플랜트 ─ 조립분 합격 → 처리토 적치장(검증 대기) → 되메움
+      └─(반출 공법 흙)→ 반출 대기 ←── 세립분·슬러지 + 기준 초과 조립분 ──┘
                           └→ 트럭 → 외부 처리
-- 물질수지: 판 흙 = 되메운 흙 + 반출한 흙 + 야적장 + 반출 대기 (매일 성립, 테스트로 확인)
-- 세척: 블록 칸마다 C × (1 − 그날 세척률)이 기준을 넘으면 그 칸 흙은 반출 대기로 간다
-- 용량: 야적장이 차면 세척 공법 흙의 굴착이, 반출 대기장이 차면 반출 공법 흙의 굴착과 세척이 멈춘다
+- 물질수지: 판 흙 = 검증을 마친 흙 + 반출한 흙 + 야적장 + 반출 대기 + 처리토 적치장 (매일 성립, 테스트로 확인)
+- 세척 = 입도 분리 물질수지 (docs/evidence_audit/process.md W01·W02): 투입 흙 중 세립분·슬러지(질량비 w, 회차마다
+  WASH_FINES 범위에서 뽑음, Boskalis 상용 플랜트 '투입의 10~20% 매립')는 반출 대기로 간다. 나머지 조립분은 산 세척 뒤
+  칸 농도 C × (1 − 그날 세척률)이 기준을 넘으면 반출 대기, 아니면 처리토 적치장으로 간다.
+  조립분 농도 = 칸 농도로 본다(구역별 입도·분획 농도 자료가 없어 [미확인]. 장항 사질토는 세립분이 더 진해서 보수적인 쪽)
+- 검증 대기: 처리토는 적치장에서 시료를 떠 검증한다(Kwon 외 2016). 세척한 날부터 WASH_VERIFY_DAYS(달력일, 가정) 뒤에 결과가
+  나와 되메움할 수 있다. 결과를 기다리는 흙은 처리토 적치장(TREATED_PILE_CAP_M3, 가정)에 쌓인다
+- 용량: 야적장이 차면 세척 공법 흙의 굴착이, 반출 대기장이나 처리토 적치장이 차면 세척이, 반출 대기장이 차면 반출 공법 흙의
+  굴착이 멈춘다. 하루 반출량은 반출 장비 능력까지다 (하루 반출 상한 2,000 t는 출처가 없어 기본 계산에서 뺐다. p에
+  HAUL_DAY_CAP_T를 넣으면 그 값으로 자른다 — 민감도 계산용)
 - 날씨: 장항 일강수 30년(ERA5) 중 회차마다 시작 연도를 골라 실제 날짜 순서대로 쓴다
-- 하루 순서: 반출 → 세척 → 굴착 (뒤 공정이 먼저 비워야 앞 공정이 넣을 자리가 생긴다)
+- 하루 순서: 반출 → 세척 → 굴착 (뒤 공정이 먼저 비워야 앞 공정이 넣을 자리가 생긴다) → 그날 나온 검증 결과 반영
 - 굴착·세척·반출이 모두 먼저 들어온 흙부터 처리하므로(선입선출), 블록이 끝난 날은
   하루마다 적은 누적량 곡선에서 나중에 찾는다
 
@@ -35,6 +42,7 @@
 - 원가는 처음 심을 때 면적 × 단가(정적 견적과 같음). 해마다 다시 심는 비용은 단가에 없어 넣지 않고 면적만 센다
 식생 정착: 식재 후 VEG_ESTABLISH_MONTHS 개월이 지나면 '식생 정착'으로 본다(피복률을 직접 계산하지 않음).
 범위 밖: 오염물질의 지하수 이동은 넣지 않았다.
+원가: 처리한 날에 단가 × 물량을 쌓는다. 단가는 총사업비 단가라 일반관리비를 다시 곱하지 않는다(cost.md E9, cost = direct).
 계수 출처·가정: data/v2/process_params.csv, docs/DATA_PROVENANCE.md 7.4절.
 """
 import bisect
@@ -83,7 +91,7 @@ class Units:
     lat: np.ndarray
     lon: np.ndarray
     cells: list             # 블록마다 (k, 2) 격자 (행, 열)
-    fail: np.ndarray        # (U, len(EFF_GRID)) 세척률별 불합격 무게 비율 (세척 블록만 씀)
+    fail: np.ndarray        # (U, len(EFF_GRID)) 세척률별 '조립분 중 기준 초과' 무게 비율 (세척 블록만, 세립분은 따로)
     skipped: list           # 계산하지 않은 (구역 id, 공법)
     need_kg_ha: np.ndarray | None = None   # (U,) 식물정화로 빼내야 할 비소 (kg/ha) = (블록 최고 농도 − 기준) × 흙 kg/m² ÷ 100
 
@@ -329,7 +337,7 @@ def _serve(K: list, avail: list, ton: list) -> tuple[np.ndarray, np.ndarray]:
 def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.DataFrame,
              n_runs: int | None = None, seed: int = 7, basis: str = "JANGHANG") -> dict:
     """opts = estimate.defaults(general)에 화면 값을 덮어쓴 dict (SOIL_BD, HOURS_PER_DAY, WASH_UNITS, DISP_RATE_T_HR,
-    DISP_UNITS, STAB_UNITS, MOBILIZATION_MONTHS, DEADLINE_MONTHS, DAYS_PER_WEEK, GA_RATE). p = load_params()에 화면 값을
+    DISP_UNITS, STAB_UNITS, MOBILIZATION_MONTHS, DEADLINE_MONTHS, DAYS_PER_WEEK). p = load_params()에 화면 값을
     덮어쓴 dict."""
     if units.n == 0:
         raise ValueError("계산할 블록이 없습니다")
@@ -339,10 +347,12 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     e_site = eff.draws(mp.loc["WASH_EFF", "low"], mp.loc["WASH_EFF", "high"], R, rng)
     wash_rate = eff.draws(mp.loc["WASH_RATE", "low"], mp.loc["WASH_RATE", "high"], R, rng) * est.SHORT_TON_T
     uc = costing.draw_unit_costs(costs, general, R, rng, basis)
+    w_fine = eff.draws(mp.loc["WASH_FINES", "low"], mp.loc["WASH_FINES", "high"], R, rng) / 100   # 세립분·슬러지 질량비
     wash_day = wash_rate * hours * opts.get("WASH_SHIFTS", 1) * opts["WASH_UNITS"]   # 세척 플랜트만 교대 가능 (굴착·운반은 낮)
     exc_day = p["EXC_RATE_T_HR"] * hours * p["EXC_UNITS"]
-    haul_day = min(opts["DISP_RATE_T_HR"] * hours * opts["DISP_UNITS"], p["HAUL_DAY_CAP_T"])
+    haul_day = min(opts["DISP_RATE_T_HR"] * hours * opts["DISP_UNITS"], p.get("HAUL_DAY_CAP_T", np.inf))
     s_cap, q_cap = p["STOCKPILE_CAP_M3"] * bd, p["QUEUE_CAP_M3"] * bd
+    v_cap, v_lag = p["TREATED_PILE_CAP_M3"] * bd, int(p["WASH_VERIFY_DAYS"])      # 처리토 적치장, 검증 대기 (달력일)
 
     n_days = int(p["MAX_YEARS"] * 365.25)
     dates, work = calendar(n_days, p["START_MONTH"], opts["DAYS_PER_WEEK"], bool(p["HOLIDAYS_ON"]))
@@ -382,9 +392,10 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     failD = units.fail[isX][isD]
     sd = p["WASH_BATCH_SD"]
 
-    E, W, stock, queue, Qin, H, back, cost = (np.zeros(R) for _ in range(8))
-    cnt = {k: np.zeros(R, int) for k in ("work", "rain", "exc_full", "plant_starved", "plant_blocked")}
-    rec = {k: [] for k in ("E", "W", "Qin", "H", "back", "stock", "queue", "cost")}
+    E, W, stock, queue, Qin, H, back, vpile, cost = (np.zeros(R) for _ in range(9))
+    v_in = np.zeros((n_days + v_lag + 1, R))                  # 날마다 검증 결과가 나오는 처리토 (t)
+    cnt = {k: np.zeros(R, int) for k in ("work", "rain", "exc_full", "plant_starved", "plant_blocked", "pile_full")}
+    rec = {k: [] for k in ("E", "W", "Qin", "H", "back", "stock", "queue", "vpile", "cost")}
     for d in range(n_days):
         if active[d] and U:
             ok, wok = dry[:, d], wash_ok[:, d]
@@ -399,25 +410,31 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
                 cnt["plant_starved"] += wok & (stock <= EPS) & (W < totalD - EPS)
                 e = e_site + (rng.normal(0, sd, R) if sd > 0 else 0.0)
                 col = np.rint(np.clip(e, 0, EFF_GRID[-1]) / EFF_STEP).astype(int)
-                blocked = np.zeros(R, bool)
+                blocked, pfull = np.zeros(R, bool), np.zeros(R, bool)
                 for _ in range(MAX_SUB):
                     u = np.clip(np.searchsorted(cumD, W, "right") - 1, 0, UD - 1)
-                    f = failD[u, col].astype(float)
+                    f = w_fine + (1 - w_fine) * failD[u, col].astype(float)     # 불합격 = 세립분 + 기준 초과 조립분
                     room = np.maximum(q_cap - queue, 0.0)
                     lim = np.where(f > 0, room / np.maximum(f, 1e-12), np.inf)
-                    amt = np.maximum(np.minimum.reduce([cap, cumD[u + 1] - W, stock, lim]), 0.0)
-                    blocked |= (lim <= amt + EPS) & (cap - amt > EPS) & (stock - amt > EPS)
+                    vroom = np.maximum(v_cap - vpile, 0.0)
+                    vlim = np.where(f < 1, vroom / np.maximum(1 - f, 1e-12), np.inf)
+                    amt = np.maximum(np.minimum.reduce([cap, cumD[u + 1] - W, stock, lim, vlim]), 0.0)
+                    more = (cap - amt > EPS) & (stock - amt > EPS)
+                    blocked |= (lim <= amt + EPS) & more
+                    pfull |= (vlim <= amt + EPS) & more
                     if not (amt > EPS).any():
                         break
                     bad = amt * f
                     queue += bad
                     Qin += bad
-                    back += amt - bad
+                    vpile += amt - bad
+                    v_in[d + v_lag] += amt - bad
                     stock -= amt
                     W = _snap(W + amt, cumD, u)
                     cap -= amt
                     cost += amt / bd * uc["WASH"]
                 cnt["plant_blocked"] += blocked
+                cnt["pile_full"] += pfull
             # 3) 굴착 (굴착 순서대로)
             cap = np.where(ok, exc_day, 0.0)
             full = np.zeros(R, bool)
@@ -436,10 +453,14 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
                 E = _snap(E + amt, cum, u)
                 cap -= amt
             cnt["exc_full"] += full
+        rel = v_in[d]                                         # 4) 그날 검증 결과가 나온 처리토 → 되메움 가능 (휴일에도)
+        if (rel > 0).any():
+            vpile = np.maximum(vpile - rel, 0.0)
+            back += rel
         for k, v in (("E", E), ("W", W), ("Qin", Qin), ("H", H), ("back", back), ("stock", stock),
-                     ("queue", queue), ("cost", cost)):
+                     ("queue", queue), ("vpile", vpile), ("cost", cost)):
             rec[k].append(v.copy())
-        if (E >= total - EPS).all() and (stock <= EPS).all() and (queue <= EPS).all():
+        if (E >= total - EPS).all() and (stock <= EPS).all() and (queue <= EPS).all() and (vpile <= EPS).all():
             break
     cur = {k: np.stack(v, axis=1) for k, v in rec.items()}           # (회차, 계산한 날 수)
     T = max(cur["E"].shape[1], min(b_last + 1, n_days))
@@ -452,16 +473,21 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     if U:
         xs = _first_day(cur["E"], np.broadcast_to(cum[:-1] + 2 * EPS, (R, U)))
         xe = _first_day(cur["E"], np.broadcast_to(cum[1:], (R, U)))
-        proc_end = xe.copy()
-        if UD:
-            proc_end[:, isD] = _first_day(cur["W"], np.broadcast_to(cumD[1:], (R, UD)))
+        proc_end = xe.copy()                                         # 블록 흙이 반출 대기·적치장으로 다 넘어간 날
+        ready = xe.copy()                                            # 블록에서 되메움할 흙이 준비된 날
+        if UD:                                                       # 세척 블록: 다 씻은 날, 검증 대기 뒤 되메움 가능
+            pe = _first_day(cur["W"], np.broadcast_to(cumD[1:], (R, UD)))
+            proc_end[:, isD] = pe
+            rd = pe + v_lag
+            rd[rd >= cur["E"].shape[1]] = np.nan
+            ready[:, isD] = rd
         qmark = np.full((R, U), np.nan)
         for r in range(R):
             okp = ~np.isnan(proc_end[r])
             qmark[r, okp] = cur["Qin"][r, proc_end[r, okp].astype(int)]
         removed = _first_day(cur["H"], np.nan_to_num(qmark, nan=np.inf))
-        cx = np.fmax(proc_end, removed)
-        cx[np.isnan(proc_end) | np.isnan(removed)] = np.nan
+        cx = np.fmax(ready, removed)
+        cx[np.isnan(ready) | np.isnan(removed)] = np.nan
         exc_start[:, isX], exc_end[:, isX], clean[:, isX] = xs, xe, cx
     failed = np.zeros((R, NU), bool)
     switched = np.zeros((R, NU), bool)
@@ -472,7 +498,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     if UB and p.get("STAB_FAIL_TO_DISP", 1) and stab["failed"].any():
         # 안정화 실패 블록 → 굴착·반출 장비가 세척·반출 공법 흙을 다 처리한 뒤 파서 바로 싣는다
         if U:
-            fin = (cur["E"] >= total - EPS) & (cur["stock"] <= EPS) & (cur["queue"] <= EPS)
+            fin = (cur["E"] >= total - EPS) & (cur["stock"] <= EPS) & (cur["queue"] <= EPS) & (cur["vpile"] <= EPS)
             xdone = np.where(fin.any(axis=1), np.argmax(fin, axis=1), n_days)
         else:
             xdone = np.full(R, -1)
@@ -568,10 +594,11 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
             "failed": failed, "switched": switched, "passes": passes, "established": established,
             "phyto_start": phyto_start, "replant_ha": replant_ha, "r_phyto": r_phyto,
             "finish_day": finish, "months": months, "late_days": late_days,
-            "curves": cur, "counts": cnt, "direct": cost, "cost": cost * (1 + opts["GA_RATE"]),
+            "curves": cur, "counts": cnt, "direct": cost, "cost": cost,
             "e_site": e_site, "wash_rate": wash_rate, "stab_rate": stab_rate, "stab_red": red_site, "uc": uc,
-            "weather_year": wyear,
-            "caps": {"stock_t": s_cap, "queue_t": q_cap, "wash_day": wash_day, "exc_day": exc_day,
+            "w_fine": w_fine, "weather_year": wyear, "dry": dry & active[None, :], "wash_ok": wash_ok & active[None, :],
+            "caps": {"stock_t": s_cap, "queue_t": q_cap, "treated_t": v_cap, "verify_days": v_lag,
+                     "wash_day": wash_day, "exc_day": exc_day,
                      "haul_day": haul_day, "stab_day": stab_day, "backfill_m3_day": bf_day,
                      "plant_ha_day": p["PHYTO_CREW"] / p["PHYTO_LABOR_MD_HA"]},
             "totals": {"ton": total, "ton_wash": totalD, "hauled": H, "backfilled": back,
@@ -580,7 +607,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
 
 # ---------------- 화면용 요약 ----------------
 def schedule_summary(res: dict, deadline_months: float) -> dict:
-    """③·④ 화면용 요약: 준공(개월)·원가 분포와 기한 준수 확률. 시뮬레이션 상한 안에 못 끝난 회차는 공기 NaN,
+    """④·⑤ 화면용 요약: 준공(개월)·원가 분포와 기한 준수 확률. 시뮬레이션 상한 안에 못 끝난 회차는 공기 NaN,
     늦은 개월 수 무한대(지체상금 상한까지)로 둔다. 늦은 개월 = 늦은 날수 ÷ (365/12) (lib/bid.py와 같은 한 달)."""
     mo, late = res["months"], res["late_days"]
     done = np.isfinite(mo)

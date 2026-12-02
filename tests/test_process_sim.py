@@ -25,7 +25,7 @@ def _zones(seed=0):
         m[rows, :] = True
         conc = rng.uniform(lo, hi, m.sum())
         area = m.sum() * (DLAT * 111320) ** 2 / 1e4
-        zs.append(Zone(zid, zid, area, area * 1e4 * 0.3, conc, m))
+        zs.append(Zone(zid, zid, area, area * 1e4 * est.default_depth(), conc, m))   # build_units와 같은 기본 깊이
     return zs
 
 
@@ -48,11 +48,14 @@ def _run(combo, n=40, mp_over=None, **over):
 
 
 def test_mass_balance_holds_every_day_and_capacities_are_respected():
-    res, *_ = _run({"Z1": "D", "Z2": "D", "Z3": "F"}, STOCKPILE_CAP_M3=800, QUEUE_CAP_M3=300)
+    res, *_ = _run({"Z1": "D", "Z2": "D", "Z3": "F"}, STOCKPILE_CAP_M3=800, QUEUE_CAP_M3=300, TREATED_PILE_CAP_M3=600)
     c = res["curves"]
-    assert np.abs(c["E"] - (c["back"] + c["H"] + c["stock"] + c["queue"])).max() < 1e-6
+    # 판 흙 = 검증을 마친 흙 + 반출한 흙 + 야적장 + 반출 대기 + 처리토 적치장(검증 대기)
+    assert np.abs(c["E"] - (c["back"] + c["H"] + c["stock"] + c["queue"] + c["vpile"])).max() < 1e-6
     assert (c["stock"] <= res["caps"]["stock_t"] + 1e-6).all()
     assert (c["queue"] <= res["caps"]["queue_t"] + 1e-6).all()
+    assert (c["vpile"] <= res["caps"]["treated_t"] + 1e-6).all()
+    assert (c["vpile"][:, -1] <= 1e-6).all()                            # 끝나면 검증 대기 흙이 없다
     assert np.allclose(c["E"][:, -1], res["totals"]["ton"])            # 끝나면 모두 파냈다
     assert np.allclose(res["totals"]["hauled"] + res["totals"]["backfilled"], res["totals"]["ton"])
 
@@ -60,8 +63,8 @@ def test_mass_balance_holds_every_day_and_capacities_are_respected():
 def test_reduces_to_static_rate_model_without_weather_or_limits():
     """비·휴일·용량 제한·배치 흔들림이 없으면 세척 공기 = 물량 ÷ 하루 처리량, 원가 = 정적 공식."""
     res, zs, o = _run({"Z1": "D", "Z2": "D"}, RAIN_STOP_MM=1e9, DAYS_PER_WEEK=7, HOLIDAYS_ON=0, WASH_BATCH_SD=0,
-                      STOCKPILE_CAP_M3=1e9, QUEUE_CAP_M3=1e9, EXC_RATE_T_HR=1e6, HAUL_DAY_CAP_T=1e9,
-                      DISP_RATE_T_HR=1e6)
+                      STOCKPILE_CAP_M3=1e9, QUEUE_CAP_M3=1e9, EXC_RATE_T_HR=1e6, TREATED_PILE_CAP_M3=1e9,
+                      WASH_VERIFY_DAYS=0, DISP_RATE_T_HR=1e6)
     t = res["totals"]["ton_wash"]
     days = np.ceil(t / res["caps"]["wash_day"] - 1e-9)                  # 첫날 파고 다음 날부터 씻는다
     last_wash = np.argmax(res["curves"]["W"] >= t - 1e-6, axis=1)      # 불합격분 반출은 그다음 날
@@ -70,9 +73,10 @@ def test_reduces_to_static_rate_model_without_weather_or_limits():
     e = np.rint(res["e_site"] / ps.EFF_STEP) * ps.EFF_STEP               # 시뮬레이터가 쓰는 0.1 % 눈금
     expect = np.zeros(res["runs"])
     for z in zs[:2]:
-        fail = eff.wash_fail_fraction(z.conc_mgkg, STD, e)
+        fail = eff.wash_reject_fraction(z.conc_mgkg, STD, e, res["w_fine"])     # 세립분 + 기준 초과 조립분
         expect += z.volume_m3 * res["uc"]["WASH"] + fail * z.volume_m3 * o["SOIL_BD"] * res["uc"]["DISP"]
     assert np.allclose(res["direct"], expect, rtol=1e-6)                 # 불합격 비율 표가 float32
+    assert np.array_equal(res["cost"], res["direct"])                    # 총사업비 단가라 일반관리비를 다시 곱하지 않는다
 
 
 def test_more_plants_finish_sooner_and_lower_rain_threshold_finishes_later():
@@ -244,3 +248,49 @@ def test_two_shift_wash_plant_doubles_only_washing_capacity():
     s1 = est.simulate(zs[:2], {"Z1": "D", "Z2": "D"}, mp, costs, general, {**o, "WASH_SHIFTS": 1}, n=200)
     s2 = est.simulate(zs[:2], {"Z1": "D", "Z2": "D"}, mp, costs, general, {**o, "WASH_SHIFTS": 2}, n=200)
     assert np.allclose(s2["groups"]["D"], s1["groups"]["D"] / 2)
+
+
+def test_wash_reject_is_fines_plus_coarse_still_above_standard():
+    """세척 불합격토 = 세립분·슬러지 질량비 × 투입 + 조립분 중 세척 뒤 기준 초과분 (입도 분획 물질수지)."""
+    kw = dict(WASH_BATCH_SD=0, RAIN_STOP_MM=1e9, QUEUE_CAP_M3=1e9, TREATED_PILE_CAP_M3=1e9)
+    clean_coarse, *_ = _run({"Z1": "D", "Z2": "D"}, mp_over={"WASH_EFF": (99.9, 99.9)}, **kw)
+    t = clean_coarse["totals"]["ton_wash"]
+    assert np.allclose(clean_coarse["totals"]["hauled"], clean_coarse["w_fine"] * t)      # 조립분은 모두 합격
+    p = ps.load_params()
+    mp, *_ = est.load()
+    lo, hi = mp.loc["WASH_FINES", ["low", "high"]] / 100
+    assert ((clean_coarse["w_fine"] >= lo) & (clean_coarse["w_fine"] <= hi)).all()
+    no_fines, *_ = _run({"Z1": "D", "Z2": "D"}, mp_over={"WASH_EFF": (30, 30), "WASH_FINES": (0, 0)}, **kw)
+    with_fines, *_ = _run({"Z1": "D", "Z2": "D"}, mp_over={"WASH_EFF": (30, 30), "WASH_FINES": (20, 20)}, **kw)
+    # 세립분 20%를 빼면 남은 80%의 조립분만 기준 초과 여부를 본다: 반출 = 0.2 t + 0.8 × (세립분 0일 때 반출)
+    assert np.allclose(with_fines["totals"]["hauled"], 0.2 * t + 0.8 * no_fines["totals"]["hauled"], rtol=1e-5)
+    for r in (clean_coarse, no_fines, with_fines):                     # 끝나면 판 흙 = 되메움 가능 + 반출
+        assert np.allclose(r["totals"]["hauled"] + r["totals"]["backfilled"], r["totals"]["ton"])
+
+
+def test_verification_wait_delays_backfill_and_treated_pile_can_block_washing():
+    kw = dict(WASH_BATCH_SD=0, RAIN_STOP_MM=1e9, DAYS_PER_WEEK=7, HOLIDAYS_ON=0, QUEUE_CAP_M3=1e9)
+    now, *_ = _run({"Z1": "D"}, WASH_VERIFY_DAYS=0, TREATED_PILE_CAP_M3=1e9, **kw)
+    wait, *_ = _run({"Z1": "D"}, WASH_VERIFY_DAYS=7, TREATED_PILE_CAP_M3=1e9, **kw)
+    d = wait["units"].method == "D"
+    assert np.array_equal(wait["exc_end"], now["exc_end"], equal_nan=True)      # 세척까지는 같다
+    gap = wait["clean"][:, d] - now["clean"][:, d]
+    assert (gap >= 0).all() and (gap <= 7 + 1e-9).all()                       # 늦어도 검증 7일까지 (반출이 늦으면 덜)
+    assert (wait["clean"][:, d] >= wait["exc_end"][:, d] + 7).all()            # 다 씻은 뒤 7일은 기다린다
+    assert np.median(gap) >= 6                                                 # 검증 없으면 불합격분 반출(다음 날)이 끝
+    assert (wait["backfill"][:, d] > wait["clean"][:, d]).all()
+    assert wait["curves"]["vpile"].max() > 0 and now["curves"]["vpile"].max() < 1e-6
+    tiny, *_ = _run({"Z1": "D"}, WASH_VERIFY_DAYS=7, TREATED_PILE_CAP_M3=50, **kw)
+    assert (tiny["counts"]["pile_full"] > 0).all()                              # 적치장이 차서 세척이 멈춘 날
+    assert np.median(tiny["finish_day"]) > np.median(wait["finish_day"])
+    assert (tiny["curves"]["vpile"] <= tiny["caps"]["treated_t"] + 1e-6).all()
+
+
+def test_haul_has_no_daily_cap_by_default_and_cap_only_applies_when_given():
+    p = ps.load_params()
+    assert "HAUL_DAY_CAP_T" not in p and p["HAUL_DAY_CAP_SENS_T"] > 0          # 출처 없는 상한은 민감도 전용
+    free, _, o = _run({"Z3": "F"}, DISP_UNITS=40)
+    assert free["caps"]["haul_day"] == o["DISP_RATE_T_HR"] * o["HOURS_PER_DAY"] * 40
+    capped, *_ = _run({"Z3": "F"}, DISP_UNITS=40, HAUL_DAY_CAP_T=500)
+    assert capped["caps"]["haul_day"] == 500
+    assert (np.diff(capped["curves"]["H"], axis=1) <= 500 + 1e-6).all()
