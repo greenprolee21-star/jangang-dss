@@ -365,7 +365,7 @@ if page not in (PAGES[0], PAGES[8], PAGES[9]):
         f'<span class="s2"><b>{total_v / 1e4:,.0f}</b>만 m³</span>'
         f'<span class="s2">우려기준 <b>{STD_AS:g}</b> mg/kg</span>'
         f'<span class="s2">기한 <b>{deadline}</b>개월</span>'
-        f'<span class="s3">{MAP_NOTE} · 깊이 {depth:g} m</span></div>', unsafe_allow_html=True)
+        f'<span class="s3">{MAP_NOTE} · 깊이 {depth:.2f} m</span></div>', unsafe_allow_html=True)
 base_layers = [maps.terrain(texture, 0), raster.dim(lats, lons)]
 
 # ---------------- ⓪ 최적 공정 찾기 ----------------
@@ -1103,8 +1103,8 @@ elif page == "⑥ 근거·가정":
                           ("가정값", f"{n_all - n_src}", "개", "사이드바에서 바꿀 수 있는 값 포함"),
                           ("다루는 오염물질", "비소", "", "Cd·Pb·Cu는 효율 범위 자료 부족으로 범위 밖")]),
                 unsafe_allow_html=True)
-    t1, t2, t3, t6, t4, t5 = st.tabs(["공법 효율 범위", "단가", "일반 계수·가정", "공정 시뮬레이션 계수", "국내 비용 참고",
-                                      "수치 검증 기록"])
+    t1, t2, t3, t6, t4, t5, t7 = st.tabs(["공법 효율 범위", "단가", "일반 계수·가정", "공정 시뮬레이션 계수", "국내 비용 참고",
+                                      "수치 검증 기록", "깊이·원가·감쇠식 근거"])
     with t6:
         st.dataframe(ps.load_table(), hide_index=True, use_container_width=True, height=124)
         st.markdown("**에너지·탄소·전기요금 계수** (`data/v2/energy_params.csv`, 요금표 `energy_tariff.csv`)")
@@ -1129,102 +1129,103 @@ elif page == "⑥ 근거·가정":
                    "41.72%. 공법별 단가표는 국내 공개 자료에서 찾지 못했습니다.")
     with t5:
         st.dataframe(claim_board(), hide_index=True, use_container_width=True, height=268)
-    with st.expander("정화 깊이 · 원가 차액 · 하루 반출 상한 · 세척 불합격토의 근거"):
-        dref = est.depth_references()
-        st.markdown("**정화 깊이 기본값 = 장항 공식 오염토량 ÷ 오염면적** (`data/v2/depth_references.csv`, 코드 계산)")
-        st.dataframe(dref[["label", "area_m2", "soil_m3", "depth_m", "source_id"]]
-                     .rename(columns={"label": "구분", "area_m2": "오염면적 (m²)", "soil_m3": "오염토량 (m³)",
-                                      "depth_m": "토량 ÷ 면적 (m)"})
-                     .style.format({"오염면적 (m²)": "{:,.0f}", "오염토량 (m³)": "{:,.0f}", "토량 ÷ 면적 (m)": "{:.2f}"}),
-                     hide_index=True, use_container_width=True)
-        dr = dref.set_index("ref_id")["depth_m"]
-        LAT7, LON7 = np.meshgrid(lats, lons, indexing="ij")
-        _, _, r7, _ = plume.polar(LAT7, LON7, *plume.stack_janghang())
-        a_all = sum(z.area_ha for z in ACTIVE)
-        a_in = sum(float(CELL_HA * (z.mask & (r7 <= 1500)).sum()) for z in ACTIVE)
-        share = a_in / a_all if a_all > 0 else float("nan")
-        cap(f"기본값은 장항 정화사업 합계({dr['KECO2017_TOTAL']:.2f} m)다. 공식 자료는 굴뚝 반경 약 1.5 km 안을 매입구역, 1.5~4 km를 "
-            "비매입구역으로 나눈다(환경부 2012, 한국환경공단 2017). 이 거리로 지금 지도의 정화 구역을 나누면 "
-            f"{share:.0%}가 1.5 km 안이라, 매입 {dr['KECO2017_PURCHASE']:.2f} m·비매입 {dr['KECO2017_NONPURCHASE']:.2f} m를 면적 "
-            f"가중하면 {share * dr['KECO2017_PURCHASE'] + (1 - share) * dr['KECO2017_NONPURCHASE']:.2f} m로 기본값과 비슷하다. "
-            "구역마다 다른 깊이는 새 입력을 만들지 않으려고 쓰지 않았고 사이드바 깊이 하나로 계산한다. 토량 ÷ 면적은 검증 전 단순 비이며, "
-            "깊이별 시료로 3차원 체적을 산정한 값이 아니다(지도 감사 M28).")
-        st.markdown("**원가와 계획 간 차액**")
-        cap("기본 단가는 총사업비 단가다: 장항 정화단가 235,660원/m³ × 128,263 m³ = 302.26억 원 = 기존 공법 사업비(한국환경공단 2017), "
-            "FRTR RACER 단가에는 동원 거리와 마크업이 들어 있고, EPA 비용 지침의 단가에도 동원·해체와 업체 마크업이 들어 있다. 그래서 "
-            "반입·반출비·현장 관리비·일반관리비를 단가 위에 다시 더하지 않는다(cost.md F1·E9). 계획끼리는 차액만 비교한다: 기한 대비 "
-            "공기 차이의 간접노무비(정부 입찰·계약 집행기준 제73조①), 보유장비 유휴비 = (장비가격 × 시간당 장비손료계수) × "
-            "(연간표준가동시간 ÷ 365) × 유휴일수 × 1/2(제73조⑤, 계수는 표준품셈 8-3), 둘에 일반관리비율(제76조). 기준 공기를 발주 기한으로 "
-            "본 것, 간접노무 인원·임금, 세척 플랜트 임대료는 가정이다. 제73조③의 경비(지급임차료·가설비 등)는 값이 없어 넣지 않았다 [미확인].")
-        st.markdown("**하루 반출 상한**")
-        cap(f"하루 {P_DEF['HAUL_DAY_CAP_SENS_T']:,.0f} t 상한은 출처를 찾지 못해 기본 계산에서 뺐다(공정 감사 P13·Z04). 하루 반출량은 "
-            "반출 장비 능력까지만 본다. 그 상한이 있으면 어떻게 되는지는 사이드바 추천 설명과 ⑦ 화면 '병목' 탭 설명에 코드로 계산해 보인다.")
-        st.markdown("**세척 불합격토 = 입도 분획 물질수지**")
-        cap(f"반출량 = 세립분·슬러지 질량비({mp.loc['WASH_FINES', 'low']:g}~{mp.loc['WASH_FINES', 'high']:g}%, Boskalis 상용 플랜트 "
-            "매립 비율) × 투입 + 조립분 중 산 세척 뒤에도 기준을 넘는 칸(조립분 농도 = 칸 농도, 가정). 장항 사질토 조립분 85% 이상"
-            "(Kim 2012)과 EPA 비용 예시 슬러지 20%와 맞는 범위다. 장항 실트질토처럼 세립분이 기준을 맞추는 토성은 이 모형에서 보수적이며, "
-            "구역별 입도분포는 [미확인]. 세척토는 처리토 적치장에서 검증 결과(세척 뒤 "
-            f"{P_DEF['WASH_VERIFY_DAYS']:g}일, 가정)를 기다린 뒤 되메운다(Kwon 외 2016, 적치토 시료채취). 적치장 용량 "
-            f"{P_DEF['TREATED_PILE_CAP_M3']:,.0f} m³는 가정이다. 불합격토의 반출 원가(t × 반출 단가)가 장항 세척 단가 안에 이미 "
-            "들어 있는지는 [미확인]이라 따로 더한다.")
-    with st.expander("비소 지도 거리 감쇠식의 근거"):
-        # 출처 목록(제목·연도·링크)은 verify/sources.csv, 부지·식 형태·뒷받침 내용은 verify/sources/src_*.txt 발췌를 줄인 것
-        roles = {   # 출처: (짧은 인용, 부지·금속, 식 형태, 뒷받침하는 것)
-            "SRC-GLASS2004-TSP": ("Glass 2004", "미국 타코마 ASARCO 구리제련소 · 비소·납", "지수 감쇠 상한 곡선 (바람 구간별)",
-                                  "바람 (풍하 쪽이 높음) · 숲 (비교란 숲 토양이 주거지보다 높음)"),
-            "SRC-XING2019": ("Xing 외 2019", "중국 지위안 납제련소 농경지 · Cd·Cu·Ni·Pb·Zn (비소 없음)",
-                             "거듭제곱 (총 Pb·DTPA-Cu, 곡선 추정 F 최대)", "식 형태 · 기울기 −1 부근"),
-            "SRC-SVENDSEN2007": ("Svendsen 외 2007", "노르웨이 오다 아연제련소 비경작 토양 · Zn·Cd·Pb·Cu·Hg",
-                                 "거듭제곱 y = a·x^(−b)", "식 형태 (b 값은 초록에 없음 [미확인])"),
-            "SRC-HOCKING1978": ("Hocking 외 1978", "캐나다 옐로나이프 금제련소 · 비소", "역제곱에 가까움",
-                                "식 형태 (비소, 지도보다 가파름. 계수 [미확인])"),
-            "SRC-LIU2023": ("Liu 외 2023", "중국 구리제련소 · As·Cd·Cu·Pb·Zn", "지수 감쇠",
-                            "식 형태 (지수, 지도와 다름) · 토지피복 (농지·초지·평지가 높음)"),
-            "SRC-ZHOU2022": ("Zhou 외 2022", "중국 납·아연 제련소 문헌 통합 · 비소 포함", "식 없음 (2 km 안·밖 비교)",
-                             "숲: Pb는 숲 토양이 높고(수관이 먼지 포집) 비소는 농지가 높음 — 엇갈림"),
-            "SRC-DOUAY2009": ("Douay 외 2009", "프랑스 북부 옛 납제련소 · Cd·Pb·Zn (비소 없음)", "—",
-                              "숲: 수목 서식지 표토가 농경지보다 높음 (원인 일부는 잔해·슬래그)"),
-            "SRC-MICHOPOULOS2021": ("Michopoulos 2021", "숲 비소 순환 총설", "—",
-                                    "숲: 수관통과우·건성침적으로 숲 바닥에 비소 유입 (토양 직접 비교 [미확인])"),
-        }
-        srcs = pd.read_csv(est.DATA.parent.parent / "verify" / "sources.csv").set_index("source_id")
-        lit = pd.DataFrame([{"출처": short, "부지·금속": site, "식 형태": form, "뒷받침하는 것": what,
-                             "연도": str(srcs.loc[sid, "published_on"])[:4], "제목": srcs.loc[sid, "title"],
-                             "원문": srcs.loc[sid, "url"], "source_id": sid}
-                            for sid, (short, site, form, what) in roles.items() if sid in srcs.index])
-        st.markdown("**문헌 (제련소 주변 토양의 거리·바람·숲)**")
-        st.dataframe(lit, hide_index=True, use_container_width=True,
-                     column_config={"원문": st.column_config.LinkColumn("원문"),
-                                    "제목": st.column_config.TextColumn("제목", width="medium")})
-        fc = pd.read_csv(est.DATA / "decay_form_compare.csv")
-        st.markdown("**감쇠식 비교** (`data/v2/decay_form_compare.csv`, `scripts/compare_decay_forms.py`)")
-        st.dataframe(fc[["label", "tacoma_d_aic", "jh_cv_rmse_forest", "auc2012_forest", "median_100m", "median_300m",
-                         "median_500m"]]
-                     .rename(columns={"label": "식", "tacoma_d_aic": "타코마 ΔAIC (0 = 최선)",
-                                      "jh_cv_rmse_forest": "장항 묶음 CV RMSE (log, 숲 반영)",
-                                      "auc2012_forest": "2012 오염분포도 AUC (숲 반영)",
-                                      "median_100m": "굴뚝 100 m 중앙값 (mg/kg)", "median_300m": "300 m",
-                                      "median_500m": "500 m"})
-                     .style.format({"타코마 ΔAIC (0 = 최선)": "{:,.0f}", "장항 묶음 CV RMSE (log, 숲 반영)": "{:.3f}",
-                                    "2012 오염분포도 AUC (숲 반영)": "{:.3f}", "굴뚝 100 m 중앙값 (mg/kg)": "{:,.0f}",
-                                    "300 m": "{:,.0f}", "500 m": "{:,.0f}"}, na_rep="—"),
-                     hide_index=True, use_container_width=True)
-        pp7 = plume.load_params()
-        main = fc[fc["wind"].astype(str) == "True"].set_index("form")
-        ok_phys = main[~(main["L_m"] < 0)]                    # 지수 항이 멀수록 커지는(L < 0) 식은 물리적으로 맞지 않음
-        best_phys = ok_phys["tacoma_d_aic"].idxmin()
-        m100 = main["median_100m"]
-        cap(f"결론: 기본 식(오프셋 거듭제곱, 기울기 b = {pp7['DECAY_B']:.2f}, r0 = {pp7['R0_M']:.0f} m)을 그대로 쓴다. 타코마 "
-            f"{pp7['N_MEASURED'] + pp7['N_CENSORED']:,.0f}개 구획에서 AIC가 가장 낮은 거듭제곱 × 지수는 지수 항이 멀수록 커지는 "
-            f"방향(L < 0)으로 맞춰져 물리적으로 맞지 않고, 나머지 식 중 적합도가 가장 좋은 것은 "
-            f"{'기본 식' if best_phys == 'power_offset' else main.loc[best_phys, 'label']}이다. 거듭제곱 형태는 Xing 2019·"
-            "Svendsen 2007, 기울기 −1 부근은 Xing 2019가 지지한다. r0는 후보 중 우도로 고른 경험적 근거리 계수이며 문헌 근거는 없다 "
-            f"[미확인]. 장항 묶음 교차검증에서는 지수식이 더 낮다({main.loc['exp', 'jh_cv_rmse_forest']:.3f} < 기본 식 "
-            f"{main.loc['power_offset', 'jh_cv_rmse_forest']:.3f}) — 지도는 바꾸지 않고 민감도로 본다. 굴뚝 500 m 안은 장항 실측이 "
-            f"없고 식에 따라 크게 다르다(100 m에서 {m100.min():,.0f}~{m100.max():,.0f} mg/kg, {m100.max() / m100.min():.1f}배). "
-            f"숲 계수 γ = {pp7['JH_GAMMA_FOREST']:.2f}(숲 100%면 ×{np.exp(pp7['JH_GAMMA_FOREST']):.1f})는 장항 실측(양경 외 2014 "
-            "매입구역 포함)에 맞춘 값이며, 비소에 대한 숲 효과 문헌은 엇갈린다(Glass 2004·Douay 2009는 숲이 높고, Zhou 2022는 비소만 "
-            "보면 농지가 높음). 자세한 내용은 docs/DATA_PROVENANCE.md 3.7절.")
+    with t7:
+        with st.expander("정화 깊이 · 원가 차액 · 하루 반출 상한 · 세척 불합격토의 근거"):
+            dref = est.depth_references()
+            st.markdown("**정화 깊이 기본값 = 장항 공식 오염토량 ÷ 오염면적** (`data/v2/depth_references.csv`, 코드 계산)")
+            st.dataframe(dref[["label", "area_m2", "soil_m3", "depth_m", "source_id"]]
+                         .rename(columns={"label": "구분", "area_m2": "오염면적 (m²)", "soil_m3": "오염토량 (m³)",
+                                          "depth_m": "토량 ÷ 면적 (m)"})
+                         .style.format({"오염면적 (m²)": "{:,.0f}", "오염토량 (m³)": "{:,.0f}", "토량 ÷ 면적 (m)": "{:.2f}"}),
+                         hide_index=True, use_container_width=True)
+            dr = dref.set_index("ref_id")["depth_m"]
+            LAT7, LON7 = np.meshgrid(lats, lons, indexing="ij")
+            _, _, r7, _ = plume.polar(LAT7, LON7, *plume.stack_janghang())
+            a_all = sum(z.area_ha for z in ACTIVE)
+            a_in = sum(float(CELL_HA * (z.mask & (r7 <= 1500)).sum()) for z in ACTIVE)
+            share = a_in / a_all if a_all > 0 else float("nan")
+            cap(f"기본값은 장항 정화사업 합계({dr['KECO2017_TOTAL']:.2f} m)다. 공식 자료는 굴뚝 반경 약 1.5 km 안을 매입구역, 1.5~4 km를 "
+                "비매입구역으로 나눈다(환경부 2012, 한국환경공단 2017). 이 거리로 지금 지도의 정화 구역을 나누면 "
+                f"{share:.0%}가 1.5 km 안이라, 매입 {dr['KECO2017_PURCHASE']:.2f} m·비매입 {dr['KECO2017_NONPURCHASE']:.2f} m를 면적 "
+                f"가중하면 {share * dr['KECO2017_PURCHASE'] + (1 - share) * dr['KECO2017_NONPURCHASE']:.2f} m로 기본값과 비슷하다. "
+                "구역마다 다른 깊이는 새 입력을 만들지 않으려고 쓰지 않았고 사이드바 깊이 하나로 계산한다. 토량 ÷ 면적은 검증 전 단순 비이며, "
+                "깊이별 시료로 3차원 체적을 산정한 값이 아니다(지도 감사 M28).")
+            st.markdown("**원가와 계획 간 차액**")
+            cap("기본 단가는 총사업비 단가다: 장항 정화단가 235,660원/m³ × 128,263 m³ = 302.26억 원 = 기존 공법 사업비(한국환경공단 2017), "
+                "FRTR RACER 단가에는 동원 거리와 마크업이 들어 있고, EPA 비용 지침의 단가에도 동원·해체와 업체 마크업이 들어 있다. 그래서 "
+                "반입·반출비·현장 관리비·일반관리비를 단가 위에 다시 더하지 않는다(cost.md F1·E9). 계획끼리는 차액만 비교한다: 기한 대비 "
+                "공기 차이의 간접노무비(정부 입찰·계약 집행기준 제73조①), 보유장비 유휴비 = (장비가격 × 시간당 장비손료계수) × "
+                "(연간표준가동시간 ÷ 365) × 유휴일수 × 1/2(제73조⑤, 계수는 표준품셈 8-3), 둘에 일반관리비율(제76조). 기준 공기를 발주 기한으로 "
+                "본 것, 간접노무 인원·임금, 세척 플랜트 임대료는 가정이다. 제73조③의 경비(지급임차료·가설비 등)는 값이 없어 넣지 않았다 [미확인].")
+            st.markdown("**하루 반출 상한**")
+            cap(f"하루 {P_DEF['HAUL_DAY_CAP_SENS_T']:,.0f} t 상한은 출처를 찾지 못해 기본 계산에서 뺐다(공정 감사 P13·Z04). 하루 반출량은 "
+                "반출 장비 능력까지만 본다. 그 상한이 있으면 어떻게 되는지는 사이드바 추천 설명과 ⑦ 화면 '병목' 탭 설명에 코드로 계산해 보인다.")
+            st.markdown("**세척 불합격토 = 입도 분획 물질수지**")
+            cap(f"반출량 = 세립분·슬러지 질량비({mp.loc['WASH_FINES', 'low']:g}~{mp.loc['WASH_FINES', 'high']:g}%, Boskalis 상용 플랜트 "
+                "매립 비율) × 투입 + 조립분 중 산 세척 뒤에도 기준을 넘는 칸(조립분 농도 = 칸 농도, 가정). 장항 사질토 조립분 85% 이상"
+                "(Kim 2012)과 EPA 비용 예시 슬러지 20%와 맞는 범위다. 장항 실트질토처럼 세립분이 기준을 맞추는 토성은 이 모형에서 보수적이며, "
+                "구역별 입도분포는 [미확인]. 세척토는 처리토 적치장에서 검증 결과(세척 뒤 "
+                f"{P_DEF['WASH_VERIFY_DAYS']:g}일, 가정)를 기다린 뒤 되메운다(Kwon 외 2016, 적치토 시료채취). 적치장 용량 "
+                f"{P_DEF['TREATED_PILE_CAP_M3']:,.0f} m³는 가정이다. 불합격토의 반출 원가(t × 반출 단가)가 장항 세척 단가 안에 이미 "
+                "들어 있는지는 [미확인]이라 따로 더한다.")
+        with st.expander("비소 지도 거리 감쇠식의 근거"):
+            # 출처 목록(제목·연도·링크)은 verify/sources.csv, 부지·식 형태·뒷받침 내용은 verify/sources/src_*.txt 발췌를 줄인 것
+            roles = {   # 출처: (짧은 인용, 부지·금속, 식 형태, 뒷받침하는 것)
+                "SRC-GLASS2004-TSP": ("Glass 2004", "미국 타코마 ASARCO 구리제련소 · 비소·납", "지수 감쇠 상한 곡선 (바람 구간별)",
+                                      "바람 (풍하 쪽이 높음) · 숲 (비교란 숲 토양이 주거지보다 높음)"),
+                "SRC-XING2019": ("Xing 외 2019", "중국 지위안 납제련소 농경지 · Cd·Cu·Ni·Pb·Zn (비소 없음)",
+                                 "거듭제곱 (총 Pb·DTPA-Cu, 곡선 추정 F 최대)", "식 형태 · 기울기 −1 부근"),
+                "SRC-SVENDSEN2007": ("Svendsen 외 2007", "노르웨이 오다 아연제련소 비경작 토양 · Zn·Cd·Pb·Cu·Hg",
+                                     "거듭제곱 y = a·x^(−b)", "식 형태 (b 값은 초록에 없음 [미확인])"),
+                "SRC-HOCKING1978": ("Hocking 외 1978", "캐나다 옐로나이프 금제련소 · 비소", "역제곱에 가까움",
+                                    "식 형태 (비소, 지도보다 가파름. 계수 [미확인])"),
+                "SRC-LIU2023": ("Liu 외 2023", "중국 구리제련소 · As·Cd·Cu·Pb·Zn", "지수 감쇠",
+                                "식 형태 (지수, 지도와 다름) · 토지피복 (농지·초지·평지가 높음)"),
+                "SRC-ZHOU2022": ("Zhou 외 2022", "중국 납·아연 제련소 문헌 통합 · 비소 포함", "식 없음 (2 km 안·밖 비교)",
+                                 "숲: Pb는 숲 토양이 높고(수관이 먼지 포집) 비소는 농지가 높음 — 엇갈림"),
+                "SRC-DOUAY2009": ("Douay 외 2009", "프랑스 북부 옛 납제련소 · Cd·Pb·Zn (비소 없음)", "—",
+                                  "숲: 수목 서식지 표토가 농경지보다 높음 (원인 일부는 잔해·슬래그)"),
+                "SRC-MICHOPOULOS2021": ("Michopoulos 2021", "숲 비소 순환 총설", "—",
+                                        "숲: 수관통과우·건성침적으로 숲 바닥에 비소 유입 (토양 직접 비교 [미확인])"),
+            }
+            srcs = pd.read_csv(est.DATA.parent.parent / "verify" / "sources.csv").set_index("source_id")
+            lit = pd.DataFrame([{"출처": short, "부지·금속": site, "식 형태": form, "뒷받침하는 것": what,
+                                 "연도": str(srcs.loc[sid, "published_on"])[:4], "제목": srcs.loc[sid, "title"],
+                                 "원문": srcs.loc[sid, "url"], "source_id": sid}
+                                for sid, (short, site, form, what) in roles.items() if sid in srcs.index])
+            st.markdown("**문헌 (제련소 주변 토양의 거리·바람·숲)**")
+            st.dataframe(lit, hide_index=True, use_container_width=True,
+                         column_config={"원문": st.column_config.LinkColumn("원문"),
+                                        "제목": st.column_config.TextColumn("제목", width="medium")})
+            fc = pd.read_csv(est.DATA / "decay_form_compare.csv")
+            st.markdown("**감쇠식 비교** (`data/v2/decay_form_compare.csv`, `scripts/compare_decay_forms.py`)")
+            st.dataframe(fc[["label", "tacoma_d_aic", "jh_cv_rmse_forest", "auc2012_forest", "median_100m", "median_300m",
+                             "median_500m"]]
+                         .rename(columns={"label": "식", "tacoma_d_aic": "타코마 ΔAIC (0 = 최선)",
+                                          "jh_cv_rmse_forest": "장항 묶음 CV RMSE (log, 숲 반영)",
+                                          "auc2012_forest": "2012 오염분포도 AUC (숲 반영)",
+                                          "median_100m": "굴뚝 100 m 중앙값 (mg/kg)", "median_300m": "300 m",
+                                          "median_500m": "500 m"})
+                         .style.format({"타코마 ΔAIC (0 = 최선)": "{:,.0f}", "장항 묶음 CV RMSE (log, 숲 반영)": "{:.3f}",
+                                        "2012 오염분포도 AUC (숲 반영)": "{:.3f}", "굴뚝 100 m 중앙값 (mg/kg)": "{:,.0f}",
+                                        "300 m": "{:,.0f}", "500 m": "{:,.0f}"}, na_rep="—"),
+                         hide_index=True, use_container_width=True)
+            pp7 = plume.load_params()
+            main = fc[fc["wind"].astype(str) == "True"].set_index("form")
+            ok_phys = main[~(main["L_m"] < 0)]                    # 지수 항이 멀수록 커지는(L < 0) 식은 물리적으로 맞지 않음
+            best_phys = ok_phys["tacoma_d_aic"].idxmin()
+            m100 = main["median_100m"]
+            cap(f"결론: 기본 식(오프셋 거듭제곱, 기울기 b = {pp7['DECAY_B']:.2f}, r0 = {pp7['R0_M']:.0f} m)을 그대로 쓴다. 타코마 "
+                f"{pp7['N_MEASURED'] + pp7['N_CENSORED']:,.0f}개 구획에서 AIC가 가장 낮은 거듭제곱 × 지수는 지수 항이 멀수록 커지는 "
+                f"방향(L < 0)으로 맞춰져 물리적으로 맞지 않고, 나머지 식 중 적합도가 가장 좋은 것은 "
+                f"{'기본 식' if best_phys == 'power_offset' else main.loc[best_phys, 'label']}이다. 거듭제곱 형태는 Xing 2019·"
+                "Svendsen 2007, 기울기 −1 부근은 Xing 2019가 지지한다. r0는 후보 중 우도로 고른 경험적 근거리 계수이며 문헌 근거는 없다 "
+                f"[미확인]. 장항 묶음 교차검증에서는 지수식이 더 낮다({main.loc['exp', 'jh_cv_rmse_forest']:.3f} < 기본 식 "
+                f"{main.loc['power_offset', 'jh_cv_rmse_forest']:.3f}) — 지도는 바꾸지 않고 민감도로 본다. 굴뚝 500 m 안은 장항 실측이 "
+                f"없고 식에 따라 크게 다르다(100 m에서 {m100.min():,.0f}~{m100.max():,.0f} mg/kg, {m100.max() / m100.min():.1f}배). "
+                f"숲 계수 γ = {pp7['JH_GAMMA_FOREST']:.2f}(숲 100%면 ×{np.exp(pp7['JH_GAMMA_FOREST']):.1f})는 장항 실측(양경 외 2014 "
+                "매입구역 포함)에 맞춘 값이며, 비소에 대한 숲 효과 문헌은 엇갈린다(Glass 2004·Douay 2009는 숲이 높고, Zhou 2022는 비소만 "
+                "보면 농지가 높음). 자세한 내용은 docs/DATA_PROVENANCE.md 3.7절.")
     cap("지도 배경: EOxCloudless(Sentinel-2 2020, 비상업 CC BY-NC-SA 4.0) · 지형: AWS Terrain Tiles · 참고 지물: "
                "OpenStreetMap · 우려기준: 토양환경보전법 시행규칙 별표3. v1 대시보드는 app_v1.py.")
 
