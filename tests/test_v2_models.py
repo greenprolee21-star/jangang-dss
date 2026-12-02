@@ -227,3 +227,42 @@ def test_2012_plan_map_orders_red_above_yellow():
     assert bands[0]["red_share"] > 0.7 and bands[2]["red_share"] < 0.3      # 0~0.5 km 대부분 빨강, 1~1.5 km 드묾
     conc = plume.janghang_map(lats, lons, land, "forest")["conc"]
     assert plan2012.auc_red_over_yellow(conc, cls, land) > 0.7
+
+
+def test_cover_excluded_drops_built_and_water_cells_and_counts_only_exceeding_area():
+    conc = np.array([[50.0, 50.0, 10.0], [50.0, np.nan, 50.0]])
+    classes = np.array([[50, 80, 50], [10, 50, 40]])          # 시가지·수면·시가지(기준 미만) / 숲·바다·농경지
+    out, area = sc.cover_excluded(conc, 25.0, classes, cell_ha=2.0)
+    assert np.isnan(out[0]).all() and out[1, 0] == 50 and out[1, 2] == 50
+    assert area == {"시가지": 2.0, "수면": 2.0}                 # 기준 미만·바다 칸은 세지 않는다
+    zs = sc.zones_from_kriging(out, 25.0, 2.0, 0.3)
+    assert sum(z.area_ha for z in zs) == 4.0
+
+
+def test_default_depth_is_official_soil_volume_over_area():
+    """정화 깊이 기본값 = 장항 정화사업 합계 정화대상토량 ÷ 오염면적 (한국환경공단 2017), 원문 단위 환산은 코드가 한다."""
+    refs = est.depth_references().set_index("ref_id")
+    assert abs(refs.loc["KECO2017_TOTAL", "depth_m"] - 704602 / 1123673) < 1e-12
+    assert abs(refs.loc["KECO2017_NONPURCHASE", "depth_m"] - 206172 / 225784) < 1e-12
+    assert abs(refs.loc["KECO2017_PURCHASE", "depth_m"] - 498430 / 897889) < 1e-12
+    assert abs(refs.loc["ME2012_4KM", "depth_m"] - 943 / 2239) < 1e-12                 # 천㎥ ÷ 천㎡
+    # 매입 + 비매입 = 합계 (표의 합이 맞는지)
+    parts = ["KECO2017_NONPURCHASE", "KECO2017_PURCHASE"]
+    assert refs.loc[parts, "area_m2"].sum() == refs.loc["KECO2017_TOTAL", "area_m2"]
+    assert refs.loc[parts, "soil_m3"].sum() == refs.loc["KECO2017_TOTAL", "soil_m3"]
+    _, _, general = est.load()
+    assert est.defaults(general)["DEPTH_M"] == est.default_depth() == refs.loc["KECO2017_TOTAL", "depth_m"]
+    assert (refs["depth_m"] > 0.3).all()                                                 # 이전 가정값 0.3 m보다 모두 깊다
+
+
+def test_static_wash_reject_includes_fines_and_cost_has_no_extra_overhead():
+    zones, mp, costs, general, o = _setup()
+    combo = {"Z1": "D", "Z2": "D", "Z3": "D"}
+    sim = est.simulate(zones, combo, mp, costs, general, o, n=300)
+    assert np.array_equal(sim["cost"], sim["direct"])
+    lo, hi = mp.loc["WASH_FINES", ["low", "high"]] / 100
+    assert ((sim["w_fine"] >= lo) & (sim["w_fine"] <= hi)).all()
+    for part, z in zip(sim["parts"], zones):
+        assert (part["note"] >= sim["w_fine"] - 1e-12).all()                             # 불합격 비율 ≥ 세립분 비율
+        want = eff.wash_reject_fraction(z.conc_mgkg, 25.0, sim["e_wash"], sim["w_fine"])
+        assert np.allclose(part["note"], want)
