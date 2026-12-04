@@ -122,17 +122,23 @@ button[data-testid="stBaseButton-secondary"] {border:1px solid var(--line) !impo
 .navcur .nn {display:inline-flex; width:24px; height:24px; align-items:center; justify-content:center; border-radius:var(--radius);
   background:var(--accent-soft); color:var(--accent-ink); font-size:13px;}
 .navhead {font-size:12px; font-weight:700; color:var(--mute); margin:0 0 4px 2px;}
-div[data-testid="stPopover"] > div > button {height:40px; border:1px solid var(--line) !important; background:var(--panel) !important;
+div[data-testid="stColumn"]:has(.st-key-nav_toggle) {position:relative; overflow:visible; z-index:9999;}
+.st-key-nav_toggle button {height:40px; border:1px solid var(--line) !important; background:var(--panel) !important;
   border-radius:var(--radius) !important;}
-div[data-testid="stPopover"] > div > button:hover {border-color:var(--accent) !important; color:var(--accent) !important;}
-div[data-testid="stPopoverBody"] {min-width:230px;}
-div[data-testid="stPopoverBody"] div[data-testid="stVerticalBlock"] {gap:4px;}
-div[data-testid="stPopoverBody"] button {justify-content:flex-start !important; height:36px !important; padding:0 12px !important;
-  font-weight:600 !important;}
-div[data-testid="stPopoverBody"] button[data-testid="stBaseButton-secondary"] {border-color:transparent !important;}
-div[data-testid="stPopoverBody"] button[data-testid="stBaseButton-secondary"]:hover {background:var(--accent-soft) !important;
+.st-key-nav_toggle button:hover {border-color:var(--accent) !important; color:var(--accent) !important; transform:none !important;
+  box-shadow:none !important;}
+/* 목록: ☰ 버튼 아래 오른쪽에 떠 있다 (흐름에서 빠져 화면 배치를 밀지 않는다) */
+.st-key-navpanel {position:absolute !important; right:0; top:48px; width:240px !important; min-width:240px !important;
+  max-width:240px !important; z-index:9999; background:var(--panel);
+  border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(17,24,39,.12); padding:8px; gap:4px !important;}
+.st-key-navpanel > div, .st-key-navpanel div[data-testid="stElementContainer"], .st-key-navpanel .stButton,
+.st-key-navpanel div[data-testid="stMarkdown"] {width:100% !important; max-width:100% !important;}
+.st-key-navpanel button {justify-content:flex-start !important; height:36px !important; padding:0 12px !important;
+  font-weight:600 !important; white-space:nowrap !important; width:100% !important;}
+.st-key-navpanel button[data-testid="stBaseButton-secondary"] {border-color:transparent !important;}
+.st-key-navpanel button[data-testid="stBaseButton-secondary"]:hover {background:var(--accent-soft) !important;
   color:var(--accent-ink) !important; transform:none !important; box-shadow:none !important;}
-div[data-testid="stPopoverBody"] button[data-testid="stBaseButton-primary"]:hover {transform:none !important;}
+.st-key-navpanel button[data-testid="stBaseButton-primary"]:hover {transform:none !important;}
 .stButton > button[kind="primary"] *, button[data-testid="stBaseButton-primary"] * {color:#FFFFFF !important;}
 .stTabs [data-baseweb="tab-list"] {gap:18px; background:transparent; border-bottom:1px solid var(--line); padding:0;}
 .stTabs [data-baseweb="tab"] {border-radius:0; padding:9px 0; font-weight:700; color:var(--mute); background:transparent;}

@@ -398,27 +398,32 @@ if "page_i" not in st.session_state:          # 처음 열 때만 주소의 ?pag
 
 
 def go_page(i: int):
-    """☰ 메뉴에서 화면을 고르면: 화면 번호를 바꾸고 주소(?page=)도 맞춘다 (새로고침·공유해도 같은 화면)."""
+    """☰ 메뉴에서 화면을 고르면: 화면 번호를 바꾸고 주소(?page=)도 맞춘 뒤(새로고침·공유해도 같은 화면) 목록을 닫는다."""
     st.session_state["page_i"] = i
     st.query_params["page"] = str(i)
-    st.session_state["nav_close"] = True
+    st.session_state["nav_open"] = False
+
+
+def toggle_nav():
+    st.session_state["nav_open"] = not st.session_state.get("nav_open", False)
 
 
 page_i = st.session_state["page_i"]
 page = PAGES[page_i]
-# 메뉴: 왼쪽에 지금 화면 이름, 오른쪽 ☰ 버튼을 누르면 화면 목록이 열린다
+# 메뉴: 왼쪽에 지금 화면 이름, 오른쪽 ☰ 버튼. 열림·닫힘은 session_state 하나로만 정한다
+# (st.popover는 코드로 닫을 수 없어 한 번 쓰면 다시 안 열리는 문제가 있었다)
 _nl, _nr = st.columns([1, 0.09], vertical_alignment="center")
 _nl.markdown(f'<div class="navcur"><span class="nn">{page[0]}</span>{NAV[page_i]}</div>', unsafe_allow_html=True)
-with _nr.popover("", icon=":material/menu:", use_container_width=True, help=f"화면 목록 · 지금 {NAV[page_i]}"):
-    st.markdown('<div class="navhead">화면</div>', unsafe_allow_html=True)
-    for _i, _name in enumerate(NAV):
-        st.button(f"{PAGES[_i][0]}  {_name}", key=f"nav_{_i}", icon=NAV_ICON[_i], on_click=go_page, args=(_i,),
-                  type="primary" if _i == page_i else "secondary", use_container_width=True)
-    if st.session_state.pop("nav_close", False):
-        # Streamlit 1.39는 팝오버를 코드로 닫는 기능이 없어, 화면을 고른 직후 한 번만 ☰ 버튼을 눌러 목록을 닫는다
-        components.html("<script>setTimeout(()=>{const d=window.parent.document;"
-                        "if(d.querySelector('[data-testid=stPopoverBody]'))"
-                        "d.querySelector('[data-testid=stPopover] button').click();},60);</script>", height=0)
+with _nr:
+    _open = st.session_state.get("nav_open", False)
+    st.button("", key="nav_toggle", icon=":material/close:" if _open else ":material/menu:", on_click=toggle_nav,
+              use_container_width=True, help="화면 목록 닫기" if _open else "화면 목록")
+    if _open:
+        with st.container(key="navpanel"):          # CSS(.st-key-navpanel)로 버튼 아래에 떠 있는 목록
+            st.markdown('<div class="navhead">화면</div>', unsafe_allow_html=True)
+            for _i, _name in enumerate(NAV):
+                st.button(f"{PAGES[_i][0]}  {_name}", key=f"nav_{_i}", icon=NAV_ICON[_i], on_click=go_page, args=(_i,),
+                          type="primary" if _i == page_i else "secondary", use_container_width=True)
 # ---------------- 머리 (⓪ 한 화면 대시보드에서는 숨김) ----------------
 if page not in (PAGES[0], PAGES[8], PAGES[9]):
     # 한 화면에 들어가게, 큰 배너 대신 한 줄짜리 머리 띠를 쓴다
