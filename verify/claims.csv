@@ -28,7 +28,7 @@ PARAM-BIOMASS_LHV,MJ kg,17.46,MJ/kg,PARAM-BIOMASS_LHV,,data/model_params.csv?par
 PARAM-OCC_M2,관람 공간 1인당 면적 (assumption),,,,,data/model_params.csv?param_id=OCC_M2#value,true
 PARAM-CAL_AS_MAX,Janghang smelter showed the As concentrations,169.8,mg/kg,PARAM-JANGHANG_FIELD,,data/model_params.csv?param_id=CAL_AS_MAX#value,false
 PARAM-CAL_AS_MEAN,Countermeasure Standards,42.7,mg/kg,PARAM-JANGHANG_FIELD,,data/model_params.csv?param_id=CAL_AS_MEAN#value,false
-V2-WASH_EFF-LOW,세척,12.3,%,PARAM-WASH_EFF,,data/v2/method_params.csv?param_id=WASH_EFF#low,false
+V2-WASH_EFF-LOW,As,30.14,%,SRC-CHO2020,,data/v2/method_params.csv?param_id=WASH_EFF#low,false
 V2-WASH_EFF-HIGH,As,70.5,%,SRC-CHO2020,,data/v2/method_params.csv?param_id=WASH_EFF#high,false
 V2-WASH_FINES-LOW,incoming material,10,%,SRC-BOSKALIS,,data/v2/method_params.csv?param_id=WASH_FINES#low,false
 V2-WASH_FINES-HIGH,incoming material,20,%,SRC-BOSKALIS,,data/v2/method_params.csv?param_id=WASH_FINES#high,false
