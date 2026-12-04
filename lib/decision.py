@@ -223,7 +223,8 @@ def choose(df: pd.DataFrame, mode: str) -> tuple[pd.DataFrame, float]:
 
 def pick_plan(front: pd.DataFrame, mode: str, target: float) -> tuple[dict, bool]:
     """3단계 파레토 앞면에서 모드에 맞는 장비 계획 (반환: 계획, 목표 충족 여부)."""
-    front = front[np.isfinite(front["cost_p50"])] if np.isfinite(front["cost_p50"]).any() else front   # 원가 미정 제외
+    det = (front["cost_undetermined"] <= 0) if "cost_undetermined" in front else np.isfinite(front["cost_p50"])
+    front = front[det] if det.any() else front          # 원가 미정 회차가 있는 계획은 비용 기준 선택에서 뺀다 (검증 E06)
     pool = front[front["on_time"] >= target]
     met = not pool.empty
     pool = pool if met else front

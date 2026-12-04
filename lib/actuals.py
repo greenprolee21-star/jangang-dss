@@ -41,7 +41,9 @@ def compare(mp, opts: dict, zones) -> pd.DataFrame:
     e = eff.draws(mp.loc["WASH_EFF", "low"], mp.loc["WASH_EFF", "high"], 2000, rng)
     act = [z for z in zones if z.volume_m3 > 0]
     tot = sum(z.volume_m3 for z in act)
-    fail = sum(z.volume_m3 * eff.wash_fail_fraction(z.conc_mgkg, opts["standard"], e) for z in act) / tot
+    w_fine = eff.draws(mp.loc["WASH_FINES", "low"], mp.loc["WASH_FINES", "high"], 2000, rng) / 100
+    # 세척 후 반출 비율 = 세립분·슬러지 + (1 − 세립분) × 기준 초과 조립분 (공정 시뮬레이션과 같은 식, 검증 E03)
+    fail = sum(z.volume_m3 * eff.wash_reject_fraction(z.conc_mgkg, opts["standard"], e, w_fine) for z in act) / tot
     nb_month = a["JH_NB_SOIL_M3"] / a["JH_NB_MONTHS"]
     per_plant_month = (lo_m3 * hrs * days, hi_m3 * hrs * days)
 

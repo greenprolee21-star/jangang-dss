@@ -1073,8 +1073,10 @@ elif page == "④ 원가·공기·입찰가":
              + f" · 정적 {s['공기 중앙값(개월)']:,.1f}개월"),
             ("기한 준수 확률 (동적)", f"{dy['on_time']:.0%}", "",
              f"정적 {s['기한 준수 확률']:.0%} · 기준·기한 달성(정적) {s['기준·기한 달성 확률']:.0%}"),
-            (f"손실 확률 {loss_target:.0%}가 되는 입찰가", f"{bid_ref / 1e8:,.0f}", "억",
-             f"동적 공기·원가 · 정적이면 {s[f'손실 {loss_target:.0%} 입찰가(억)']:,.0f}억"),
+            (f"손실 확률 {loss_target:.0%}가 되는 입찰가", f"{bid_ref / 1e8:,.0f}" if np.isfinite(bid_ref) else "정할 수 없음",
+             "억" if np.isfinite(bid_ref) else "",
+             f"동적 공기·원가 · 정적이면 {s[f'손실 {loss_target:.0%} 입찰가(억)']:,.0f}억"
+             + (f" · 원가 미정 회차 {np.isnan(use_cost).mean():.0%}" if np.isnan(use_cost).any() else "")),
         ]), unsafe_allow_html=True)
         if dy["unfinished"] > 0:
             note(f"{pct_txt(dy['unfinished'])}의 회차가 상한 안에 못 끝남",
@@ -1138,11 +1140,13 @@ elif page == "④ 원가·공기·입찰가":
 
     with tB:
         st.markdown('<div class="q" style="font-size:1.05rem">입찰가를 바꾸면 손실 확률은?</div>', unsafe_allow_html=True)
-        lo_b, hi_b = float(np.quantile(use_cost, .02)), float(np.quantile(use_cost, .995)) * 1.35
-        bid_in = st.slider("검토할 입찰가 (억 원)", lo_b / 1e8, hi_b / 1e8, float(np.clip(bid_ref, lo_b, hi_b)) / 1e8,
+        _fc = np.asarray(use_cost, float)[np.isfinite(use_cost)]
+        lo_b, hi_b = float(np.quantile(_fc, .02)), float(np.quantile(_fc, .995)) * 1.35
+        _start = bid_ref if np.isfinite(bid_ref) else float(np.median(_fc)) * 1.1
+        bid_in = st.slider("검토할 입찰가 (억 원)", lo_b / 1e8, hi_b / 1e8, float(np.clip(_start, lo_b, hi_b)) / 1e8,
                            (hi_b - lo_b) / 1e8 / 200, format="%.0f")
-        p_loss, e_profit = bidm.loss_probability(bid_in * 1e8, use_cost, use_late, OPTS["DELAY_RATE_PER_DAY"],
-                                                 OPTS["DELAY_CAP"])
+        _lr = bidm.loss_range(bid_in * 1e8, use_cost, use_late, OPTS["DELAY_RATE_PER_DAY"], OPTS["DELAY_CAP"])
+        p_loss, e_profit = _lr["hi"], _lr["profit_mean"]
         grid = np.linspace(lo_b, hi_b, 120)
         cv = bidm.curve(grid, use_cost, use_late, OPTS["DELAY_RATE_PER_DAY"], OPTS["DELAY_CAP"])
         fig = go.Figure()
@@ -1169,8 +1173,11 @@ elif page == "④ 원가·공기·입찰가":
                 return (f'<div class="row kv"{t}><div class="tx"><div class="tt">{label}</div></div>'
                         f'<div class="vl">{value}</div></div>')
             st.markdown('<div class="kvbox">' + "".join([
-                _kv("손실 확률", f"{p_loss:.0%}", "손실 = 입찰가 < 원가 + 지체상금"),
-                _kv("기대 이익", f"{e_profit / 1e8:,.0f}억", "반복 계산 평균"),
+                _kv("손실 확률", f"{_lr['lo']:.0%}" if not _lr["undetermined"] else f"{_lr['lo']:.0%}~{_lr['hi']:.0%}",
+                    "손실 = 입찰가 < 원가 + 지체상금. 원가 미정 회차가 있으면 범위(미정을 손실 아님~손실로)"),
+                _kv("기대 이익", f"{e_profit / 1e8:,.0f}억" if np.isfinite(e_profit) else "미정",
+                    "반복 계산 평균" if np.isfinite(e_profit) else
+                    f"원가 미정 회차 {_lr['undetermined']:.0%} · 정해진 회차만 평균 {_lr['profit_mean_known'] / 1e8:,.0f}억"),
                 _kv("지체상금", "0.05%/일", "상한 계약금액의 30% · 국가계약법")]) + "</div>",
                 unsafe_allow_html=True)
         cap(("공기·원가: ⑦ 공정 시뮬레이션 300회(같은 회차의 준공 시점과 원가를 짝지어 계산). " if mode == "dynamic" else
@@ -1394,12 +1401,12 @@ elif page == "⑦ 공정 시뮬레이션":
                 ".card .k{font-size:.72rem;margin-bottom:2px}.card .s{font-size:.68rem;margin-top:2px}"
                 ".stTabs [data-baseweb='tab']{padding:6px 0;font-size:12.5px}.cap{-webkit-line-clamp:1}"
                 "div[data-testid='stExpander']{margin-bottom:3px}</style>", unsafe_allow_html=True)
-    st.markdown('<div class="sec-h">굴착부터 식생 정착까지 하루 단위로 따라가 본 결과예요 '
+    st.markdown('<div class="sec-h">굴착부터 관리기간 경과까지 하루 단위로 따라가 본 결과예요 '
                 '<span title="굴착 → 야적 → 세척 → 되메움·반출, 제자리 안정화(혼합 → 양생 → 검증 → 재처리), '
                 '식물정화는 해 단위. 장항 30년 일강수(ERA5)와 야적장·반출 용량 한계를 넣어 반복 계산합니다." '
                 'style="cursor:help">ⓘ</span></div>', unsafe_allow_html=True)
     PP = ps.load_params()
-    KIND = {"clean": "정화 완료", "backfill": "되메움·정지 완료", "plant": "식재 완료", "established": "식생 정착",
+    KIND = {"clean": "정화 완료", "backfill": "되메움·정지 완료", "plant": "식재 완료", "established": "관리기간 경과",
             "active": "공사 중"}
     prev = st.session_state.get("best_combo") or {}
     with st.expander("공정 계획 바꾸기 (가정값)"), st.form("proc_form"):
@@ -1433,7 +1440,7 @@ elif page == "⑦ 공정 시뮬레이션":
         a, b, c, d = st.columns(4)
         cure = a.number_input("양생 기간 (일)", 0, 180, int(PP["STAB_CURE_DAYS"]),
                               help=f"섞은 뒤 시료를 뜰 때까지. 시험 결과까지 {PP['STAB_TEST_DAYS']:g}일이 더 걸린다고 가정")
-        target = b.slider("검증 합격선 (저감률 %)", 0, 90, int(PP["STAB_TARGET_RED"]),
+        target = b.slider("합격선 시나리오 (저감률 %, 가정)", 0, 90, int(PP["STAB_TARGET_RED"]),
                           help="블록의 생물학적접근성 비소 저감률이 이 값 이상이면 합격. 법정 기준이 아니라 위해성평가로 정할 "
                                "목표를 가정한 값. 문헌 저감률 범위는 29~86%")
         stab_sd = c.slider("블록별 저감률 흔들림 (%p)", 0, 30, int(PP["STAB_BATCH_SD"]),
@@ -1453,8 +1460,8 @@ elif page == "⑦ 공정 시뮬레이션":
         prep = crew / PP["PHYTO_LABOR_MD_HA"]
         replant = b.toggle("해마다 다시 심기 (노지 월동 생존율 10% 미만)", value=bool(PP["PHYTO_REPLANT"]),
                            help="끄면 월동 시설이 있다고 보고 한 번 심은 블록은 해마다 한 해 내내 자란다")
-        veg_m = c.number_input("식생 정착까지 (개월, 식재 후)", 0, 120, int(PP["VEG_ESTABLISH_MONTHS"]),
-                               help="이 기간이 지나면 '식생 정착'으로 본다. 피복률은 계산하지 않음")
+        veg_m = c.number_input("관리기간 경과까지 (개월, 식재 후)", 0, 120, int(PP["VEG_ESTABLISH_MONTHS"]),
+                               help="이 기간이 지나면 '관리기간 경과'으로 본다. 피복률은 계산하지 않음")
         a, b = st.columns([1, 3])
         bf_units = a.number_input("되메움·다짐 조 수", 1, 30, rec2["backfill"],
                                   help=f"1조 하루 {PP['BACKFILL_M3_DAY']:g} m³ (표준품셈 3-4-7 대형장비). 정화가 끝난 블록이 끝난 "
@@ -1486,7 +1493,7 @@ elif page == "⑦ 공정 시뮬레이션":
          f"{ps.fmt_q(ps.pq(mo, .1))} ~ {ps.fmt_q(ps.pq(mo, .9))}개월 · {start_month}월 착공 · 되메움·정지까지"
          + (f" · 상한 안 미완료 {unfinished:.0%}" if unfinished else "")
          + (f" (안정화 실패 미해결 {unresolved:.0%})" if unresolved else "")),
-        ("기한 안 준공 확률", f"{on_time:.0%}", "", f"기한 {deadline}개월 (사이드바)"),
+        ("기한 안 준공 확률", f"{on_time:.0%}", "", f"기한 {deadline}개월 · 반복 {res['runs']}회 표준오차 ±{np.sqrt(on_time * (1 - on_time) / res['runs']):.0%}p (모형 안의 오차)"),
         ("정적 계산 공기 (비교)", f"{np.median(static['months']):,.1f}", "개월", "물량 ÷ 속도 · 날씨·용량 제한 없음 · ④ 화면"),
         ("비로 굴착·운반·혼합을 멈춘 작업일", f"{np.median(rain_days):,.0f}", "일",
          f"작업일의 {np.median(rain_days / np.maximum(work_days, 1)):.0%} (회차 중앙값)"),
@@ -1580,7 +1587,7 @@ elif page == "⑦ 공정 시뮬레이션":
                  f"10~90%: {row['planted_p10']:,.0f} ~ {row['planted_p90']:,.0f}"),
                 ("공사 중 (파헤친 땅)", f"{row['disturbed_p50']:,.0f}", "ha",
                  f"10~90%: {row['disturbed_p10']:,.0f} ~ {row['disturbed_p90']:,.0f}"),
-                ("식생 정착", f"{row['established_p50']:,.0f}", "ha",
+                ("관리기간 경과", f"{row['established_p50']:,.0f}", "ha",
                  f"식재 후 {veg_m}개월 · 10~90%: {row['established_p10']:,.0f} ~ {row['established_p90']:,.0f}"),
             ] + ([("식물정화 중", f"{row['phyto_p50']:,.0f}", "ha",
                    f"10~90%: {row['phyto_p10']:,.0f} ~ {row['phyto_p90']:,.0f}")] if isc.any() else []),
@@ -1589,14 +1596,14 @@ elif page == "⑦ 공정 시뮬레이션":
             f"'{KIND[kind]}'였던 비율. 정화 완료 = 블록 흙을 모두 파서 씻고, 조립분 합격토는 검증 결과(세척 뒤 "
             f"{PP['WASH_VERIFY_DAYS']:g}일, 가정)가 나오고 불합격토(세립분·슬러지 + 기준 초과 조립분)는 반출까지 끝남 "
             f"(안정화 블록은 섞은 뒤 양생 {cure}일 + 시험 {PP['STAB_TEST_DAYS']:g}일 뒤 합격 판정). "
-            f"식물정화 블록은 그 블록의 가장 진한 칸이 기준까지 내려간 해의 수확일. 식생 정착 = 식재 후 {veg_m}개월(가정). "
+            f"식물정화 블록은 그 블록의 가장 진한 칸이 기준까지 내려간 해의 수확일. 관리기간 경과 = 식재 후 {veg_m}개월(가정). "
             f"되메움·정지(안정화는 복토·정지, 식물정화는 없음)는 정화가 끝난 순서대로 {bf_units}조 × 하루 "
             f"{PP['BACKFILL_M3_DAY']:g} m³(표준품셈), 식재는 그다음 표준시방서 식재 적기(중부 봄 3/10~5/20·가을 10/1~11/30) "
             f"(조 수·서천 지역 구분은 가정). 굴착 순서: {ps.ORDERS[order]}.")
     with t2:
         fig = go.Figure()
         traces = [("disturbed", "공사 중 (파헤친 땅)", "#fb923c"), ("clean", "정화 완료", "#2dd4bf"),
-                  ("planted", "식재 완료", "#4ade80"), ("established", "식생 정착", "#a3e635")]
+                  ("planted", "식재 완료", "#4ade80"), ("established", "관리기간 경과", "#a3e635")]
         if isc.any():
             traces.append(("phyto", "식물정화 중", "#c084fc"))
         for key, name, color in traces:
@@ -1611,7 +1618,7 @@ elif page == "⑦ 공정 시뮬레이션":
                           legend=dict(orientation="h", y=-0.2),
                           title=dict(text="착공 후 개월째마다 면적 (선 = 중앙값, 띠 = 10~90%)", font=dict(size=14)))
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-        cap(f"공사 중 = 굴착을 시작했지만 되메움이 끝나지 않은 면적. 식생 정착은 식재 후 {veg_m}개월(가정)이에요.")
+        cap(f"공사 중 = 굴착을 시작했지만 되메움이 끝나지 않은 면적. 관리기간 경과은 식재 후 {veg_m}개월(가정)이에요.")
     with t3:
         fig = go.Figure(go.Histogram(x=mo[~np.isnan(mo)], nbinsx=40, marker_color="#a78bfa", opacity=.85,
                                      name="준공 시점"))
@@ -1702,7 +1709,8 @@ elif page == "⑦ 공정 시뮬레이션":
              "반복 평균" if not und.any() else f"원가 미정 회차 {und.mean():.0%}"),
         ]), unsafe_allow_html=True)
         cap(f"처리한 날에 단가를 쌓았습니다: 세척 = 씻은 물량(m³) × 세척 단가, 반출 = 내보낸 무게(t) × 반출 단가, 안정화 = "
-            f"섞은 물량(m³, 재처리 포함) × 안정화 단가, 식물정화 = 처음 심은 날 면적 × 면적 단가. 상한 안에 못 끝난 회차는 "
+            f"처음 섞은 물량(m³) × 안정화 단가(재처리는 단가 미정이라 원가에 넣지 않음), 식물정화 = 처음 심은 날 면적 × 면적 단가"
+            f"(해마다 다시 심는 비용은 미산정). 상한 안에 못 끝난 회차는 "
             f"지체상금을 상한까지 매겼습니다. 단가 범위와 "
             f"기준은 사이드바·④ 화면과 같습니다. 완공 예상원가 중앙값 {ps.fmt_q(ps.pq(res['cost'], .5) / 1e8, '억', '{:,.0f}', '미정')} "
             f"(정적 계산 {np.median(static['cost']) / 1e8:,.0f}억). 단가가 총사업비 단가라 일반관리비를 다시 곱하지 않았습니다. "
@@ -2093,8 +2101,8 @@ elif page == "⑩ 공정 계획":
     st.markdown(ui.cards([
         ("준공 P50", ps.fmt_q(ps.pq(mo, .5)), "개월" if np.isfinite(ps.pq(mo, .5)) else "",
          (f"P80 {p80:,.1f}개월 · " if np.isfinite(p80) else "") + f"기한 {deadline}개월 안 {on_time:.0%}"),
-        ("병목 공정", S[bn] if bn else "—", "", f"가동률 {bn_row['가동률']:.0%} · 흙을 옮기는 공정 중 가장 높음" if bn else ""),
-        ("준공을 정하는 공정", S[crit_key] if crit_key else "—", "",
+        ("가동률이 가장 높은 공정", S[bn] if bn else "—", "", f"가동률 {bn_row['가동률']:.0%} · 흙을 옮기는 공정 중" if bn else ""),
+        ("마지막에 끝난 상류 공정", S[crit_key] if crit_key else "—", "",
          f"반복의 {crit['share'][crit_key]:.0%}에서 가장 늦게 끝남" if crit_key else ""),
         ("가장 많이 쌓이는 곳", f"{wip_row['앞 대기 최대 (m³)']:,.0f}" if wip_row is not None else "—", "m³",
          f"{wip_row['앞 대기']} 최대 (중앙값)" if wip_row is not None else ""),
@@ -2170,16 +2178,17 @@ elif page == "⑩ 공정 계획":
             note(f"{r.공정}: 반복의 {r.unfinished:.0%}가 시뮬레이션 상한 안에 못 끝남",
                  "식물정화처럼 수십 년 걸리는 공정은 상한(⑦ 화면 설명) 안에 끝나지 않아 막대를 그리지 않았어요.", tone="info")
         if crit["share"]:
-            sh = pd.Series(crit["share"]).rename(index=S).sort_values()
+            sh = pd.Series({**{S[k]: v for k, v in crit["share"].items()}, "동률": crit["tie"],
+                            "상한 안 미완료": crit["unfinished"]}).sort_values()
             fig = go.Figure(go.Bar(x=sh.values, y=sh.index, orientation="h", marker_color="#3b82f6",
                                    text=[f"{v:.0%}" for v in sh.values], textposition="outside"))
             fig.update_layout(height=60 + 30 * len(sh), xaxis=dict(range=[0, 1.15], tickformat=".0%",
                                                                    title="반복 중 이 공정이 가장 늦게 끝난 비율"),
                               margin=dict(l=10, r=10, t=30, b=40),
-                              title=dict(text="준공을 정하는 공정 (임계 공정 지수)", font=dict(size=13)))
+                              title=dict(text="마지막에 끝난 상류 공정 (반복 중 비율, 동률·미완료는 따로)", font=dict(size=13)))
             st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
         cap(f"공정표의 시작·끝은 ⑦ 시뮬레이션의 누적 처리 곡선에서 그 공정이 처음 일한 날과 마지막 흙을 처리한 날이에요. 빨간 막대 = "
-            f"준공을 정하는 공정, 주황 = 병목. 임계 공정 지수: 반복마다 되메움 앞 공정 중 가장 늦게 끝난 공정을 세어 비율로 "
+            f"마지막에 끝난 상류 공정, 주황 = 가동률이 가장 높은 공정. 비율: 반복마다 되메움 앞 공정 중 가장 늦게 끝난 공정을 세어 비율로 "
             f"냈어요(확률적 공정표에서 쓰는 몬테카를로 임계도)."
             + (f" 그 공정이 끝난 뒤 마지막 되메움까지 {crit['tail_days']:.0f}일(중앙값)." if np.isfinite(crit["tail_days"]) else "")
             + " "
@@ -2202,7 +2211,7 @@ elif page == "⑩ 공정 계획":
         # 판단 포인트: 계산값만 비교해 문장을 고른다 (문턱값을 새로 두지 않는다)
         pts = []
         if sk == bn:
-            pts.append(f"이 공정이 병목이에요. 가동률 {krow['가동률']:.0%}로 흙을 옮기는 공정 중 가장 높아요. 능력을 늘리면 앞에 "
+            pts.append(f"가동률 {krow['가동률']:.0%}로 흙을 옮기는 공정 중 가장 높아요. 능력을 늘리면 앞에 "
                        "쌓인 흙이 줄고 뒤 공정의 논 날이 줄어요.")
         if crit["share"].get(sk, 0) > 0:
             pts.append(f"반복의 {crit['share'][sk]:.0%}에서 이 공정이 가장 늦게 끝나 준공을 정해요.")
@@ -2251,7 +2260,7 @@ elif page == "⑩ 공정 계획":
                     "인원은 근거가 약한 가정이에요(⑦ 장비 계획 최적화와 같은 계산).")
             else:
                 note("이 공정은 장비 수로 바꾸는 계산이 없어요",
-                     "검증 기간·식재·식생 정착은 장비 수가 아니라 기간(가정)이나 계절로 정해져요. ⑦ 화면 공정 계획에서 바꿀 수 있어요.",
+                     "검증 기간·식재·관리기간 경과은 장비 수가 아니라 기간(가정)이나 계절로 정해져요. ⑦ 화면 공정 계획에서 바꿀 수 있어요.",
                      tone="info")
         with b_:
             cl = pplan.control_lines(res, sk, BD)
@@ -2280,7 +2289,7 @@ elif page == "⑩ 공정 계획":
                      "반출·안정화 혼합 총량은 불합격·재처리에 따라 달라 끝난 회차의 값으로 정하는데, 계산 상한 안에 끝난 회차가 없어요.",
                      tone="info")
             else:
-                note("이 공정은 누적 물량 곡선이 없어요", "착수·검증·식물정화·식재·식생 정착은 물량 곡선 대신 공정표의 기간으로 봐요.",
+                note("이 공정은 누적 물량 곡선이 없어요", "착수·검증·식물정화·식재·관리기간 경과은 물량 곡선 대신 공정표의 기간으로 봐요.",
                      tone="info")
         st.markdown("**시공 절차·품질관리**")
         steps = construction_steps()

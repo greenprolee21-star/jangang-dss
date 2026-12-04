@@ -125,3 +125,41 @@ def test_optimizer_moves_from_unfinished_to_finishing_plan_and_keeps_low_carbon_
                           "co2_p50": [1.0, 5.0]})
     plan, met = dc.pick_plan(front, "cost", 0.8)
     assert plan["cost_p50"] == 120.0 and met
+
+
+def test_e01_partial_backfill_inside_horizon_is_kept_when_no_block_finishes():
+    """E01: 되메움 1 m³/일, 상한 0.1년(36일) → 어느 블록도 못 끝나도 2~35일 되메움 34 m³가 남는다 (손계산)."""
+    from tests.test_process_sim import WASH_FREE
+    r, _, _ = _run({"Z1": "F"}, n=1, MAX_YEARS=.1, BACKFILL_M3_DAY=1, BACKFILL_UNITS=1, **WASH_FREE)
+    assert r["status"][0] == "horizon_exceeded"
+    assert r["curves"]["Bfill"].shape[1] == 36 and np.isclose(r["curves"]["Bfill"][0, -1], 34.0)
+
+
+def test_e02_switched_haul_is_spread_over_days_within_capacity():
+    """E02: 순수 안정화 강제 실패 → 반출 전환. 날마다 판 무게 ≤ 하루 능력(80 t), 합계 = 블록 무게, 실패 확정 전 0."""
+    r, _, _ = _run({"Z1": "B"}, n=1, STAB_TARGET_RED=1e9, STAB_FAIL_TO_DISP=1, EXC_RATE_T_HR=10, DISP_RATE_T_HR=10,
+                   EXC_UNITS=1, DISP_UNITS=1, HOURS_PER_DAY=8, RAIN_STOP_MM=1e9, DAYS_PER_WEEK=7, HOLIDAYS_ON=0)
+    daily = np.diff(r["curves"]["SW"], axis=1, prepend=0.0)
+    assert daily.max() <= min(r["caps"]["exc_day"], r["caps"]["haul_day"]) + 1e-6
+    assert np.isclose(r["curves"]["SW"][0, -1], r["units"].ton.sum())
+    assert (daily[0, :1] == 0).all()                                    # 첫날은 아직 실패가 확정되지 않았다
+
+
+def test_e03_reuse_excludes_fines_like_the_process_simulation():
+    """E03: 100 t, 40 mg/kg, 조립분 제거율 50% → 조립분 20 mg/kg 합격, 세립분 15% → 다시 쓰는 흙 85 t (손계산)."""
+    from lib import efficiency as eff
+    rej = eff.wash_reject_fraction(np.array([40.0]), 25.0, np.array([50.0]), 0.15)
+    assert np.isclose(100 * (1 - rej[0]), 85.0)
+    for w, c, want in ((0.0, 40.0, 100.0), (1.0, 40.0, 0.0), (0.0, 1000.0, 0.0)):   # 경계: 세립분 0/100%, 조립분 전부 불합격
+        assert np.isclose(100 * (1 - eff.wash_reject_fraction(np.array([c]), 25.0, np.array([50.0]), w)[0]), want)
+
+
+def test_e04_undetermined_runs_give_a_loss_range_not_zero():
+    """E04: 입찰가 100, 원가 [50, 미정] → 손실 확률 0~50%, 기대 이익 미정, 목표 10%는 정할 수 없음."""
+    from lib import bid
+    r = bid.loss_range(100, np.array([50.0, np.nan]), np.array([0.0, np.inf]), .001, .3)
+    assert (r["lo"], r["hi"]) == (0.0, 0.5) and np.isnan(r["profit_mean"]) and r["profit_mean_known"] == 50.0
+    assert np.isnan(bid.bid_for_loss(.1, np.array([50.0, np.nan]), np.array([0.0, np.inf]), .001, .3))
+    assert np.isnan(bid.bid_for_loss(.1, np.array([np.nan, np.nan]), np.array([0.0, 0.0]), .001, .3))
+    b = bid.bid_for_loss(.1, np.array([50.0, 60.0]), np.array([0.0, 0.0]), .001, .3)
+    assert bid.loss_range(b, np.array([50.0, 60.0]), np.array([0.0, 0.0]), .001, .3)["hi"] <= .1

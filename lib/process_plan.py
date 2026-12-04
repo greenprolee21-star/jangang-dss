@@ -24,7 +24,7 @@ from lib import process_sim as ps
 DPM = ps.DAYS_PER_MONTH_CAL
 EPS = 1e-6
 STAGES = {"prep": "착수·준비", "exc": "굴착", "wash": "세척", "verify": "세척토 검증", "haul": "반출",
-          "stab": "안정화", "phyto": "식물정화", "backfill": "되메움·정지", "plant": "식재", "estab": "식생 정착"}
+          "stab": "안정화", "phyto": "식물정화", "backfill": "되메움·정지", "plant": "식재", "estab": "관리기간 경과"}
 UPSTREAM = ("exc", "wash", "verify", "haul", "stab", "phyto")      # 되메움·정지 앞에서 끝나야 하는 공정
 WIND_NEIGHBOR_M = 100.0     # 바람 재오염 지표에서 '이웃 블록'으로 보는 거리 (가정, 블록 2칸)
 
@@ -130,18 +130,23 @@ def gantt(res: dict) -> pd.DataFrame:
 
 
 def criticality(res: dict) -> dict:
-    """임계 공정 지수: 회차마다 되메움 앞 공정 중 가장 늦게 끝난 공정의 비율. tail_days = 그 뒤 준공까지 일수(P50)."""
+    """'마지막에 끝난 상류 공정' 비율: 회차마다 되메움 앞 공정 중 가장 늦게 끝난 공정 (검증 M01).
+    CPM의 여유시간 0 경로나 준공 민감도 임계확률이 아니다. 동률(같은 날 끝남)과 미완료(상한 안에 못 끝남) 회차는
+    한 공정에 몰지 않고 tie·unfinished로 따로 센다. tail_days = 마지막 상류 공정 뒤 준공까지 일수(P50, 끝난 회차)."""
     t = stage_times(res)
     keys = [k for k in UPSTREAM if k in t]
     if not keys:
-        return {"share": {}, "tail_days": np.nan}
+        return {"share": {}, "tie": 0.0, "unfinished": 0.0, "tail_days": np.nan}
     ends = np.stack([np.where(np.isnan(t[k][1]), np.inf, t[k][1]) for k in keys], axis=1)
-    last = np.argmax(ends, axis=1)
-    share = {k: float((last == i).mean()) for i, k in enumerate(keys)}
     up = ends.max(axis=1)
+    unf = ~np.isfinite(up)
+    tie = ~unf & ((ends == up[:, None]).sum(axis=1) > 1)
+    last = np.argmax(ends, axis=1)
+    share = {k: float(((last == i) & ~unf & ~tie).mean()) for i, k in enumerate(keys)}
     fin = res["finish_day"]
     tail = np.where(np.isfinite(up) & np.isfinite(fin), fin - up, np.nan)
-    return {"share": share, "tail_days": float(np.nanmedian(tail)) if np.isfinite(tail).any() else np.nan}
+    return {"share": share, "tie": float(tie.mean()), "unfinished": float(unf.mean()),
+            "tail_days": float(np.nanmedian(tail)) if np.isfinite(tail).any() else np.nan}
 
 
 # ---------------- 가동률·멈춘 날·앞 대기 ----------------
@@ -216,7 +221,8 @@ def stage_kpis(res: dict, bd: float) -> pd.DataFrame:
 
 
 def bottleneck(kpi: pd.DataFrame) -> str | None:
-    """가동률이 가장 높은 공정 (흙을 옮기는 공정 중). 가동률이 없으면 None."""
+    """가동률이 가장 높은 공정 (흙을 옮기는 공정 중, 검증 M01: 개선 효과가 가장 큰 자원이라는 보장은 없다 → 화면은
+    '장비를 하나 더 두면' 비교를 함께 보여 준다). 가동률이 없으면 None."""
     k = kpi.dropna(subset=["가동률"])
     k = k[k["key"].isin(["exc", "wash", "haul", "stab", "backfill"])]
     return None if k.empty else str(k.loc[k["가동률"].idxmax(), "key"])

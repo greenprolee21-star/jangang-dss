@@ -53,6 +53,7 @@ def simulate(zones, combo: dict, mp, opts: dict, fx_krw_per_usd: float, years: f
     rng = np.random.default_rng(seed)
     std, bd = opts["standard"], opts["SOIL_BD"]
     e_as = eff.draws(mp.loc["WASH_EFF", "low"], mp.loc["WASH_EFF", "high"], n, rng) / 100
+    w_fine = eff.draws(mp.loc["WASH_FINES", "low"], mp.loc["WASH_FINES", "high"], n, rng) / 100   # 세립분·슬러지 (반출)
     regen = _draw(p, "ADS_REGEN_AS", n, rng, .01)
     scor = _draw(p, "SCOR_REC", n, rng, .01)
     qmax = _draw(p, "ADS_QMAX_AS", n, rng) / 1000                      # mg/g = g/kg → kg As / kg 흡착제
@@ -105,8 +106,8 @@ def simulate(zones, combo: dict, mp, opts: dict, fx_krw_per_usd: float, years: f
                                                 "volume_m3": z.volume_m3, "metals": {}})
             zr["metals"][m] = {"in_ground": tot, "recovered": got}
         if m_code == "D":
-            fail = eff.wash_fail_fraction(z.conc_mgkg, std, e_as * 100)
-            reuse_t += soil_kg / 1000 * (1 - fail)
+            # 다시 쓰는 흙 = 투입 − 세립분·슬러지 − 기준 초과 조립분 (공정 시뮬레이션과 같은 식, 검증 E03)
+            reuse_t += soil_kg / 1000 * (1 - eff.wash_reject_fraction(z.conc_mgkg, std, e_as * 100, w_fine))
             media_kg += as_kg * e_as / (qmax * life)      # 세척수로 빠진 비소를 잡는 흡착제 (kg)
     price = price_usd_per_kg(p)
     value = {m: (flow[m]["D_rec"] + flow[m]["C_rec"]) * price[m] * fx_krw_per_usd for m in METALS}

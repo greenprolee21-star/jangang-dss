@@ -31,7 +31,7 @@ def test_gantt_follows_flow_and_backfill_end_is_completion(mixed):
 
 def test_criticality_shares_sum_to_one_and_tail_nonnegative(mixed):
     c = pp.criticality(mixed[0])
-    assert abs(sum(c["share"].values()) - 1) < 1e-9
+    assert abs(sum(c["share"].values()) + c["tie"] + c["unfinished"] - 1) < 1e-9
     assert c["tail_days"] >= 0
 
 

@@ -558,11 +558,20 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
             stab["clean"][r, fb[okk]] = en_[okk]
             stab["end"][r, fb[okk]] = en_[okk]
             switched[r, bidx[fb[okk]]] = True
-            np.add.at(sw_cost[r], en_[okk].astype(int), tonB[fb[okk]] * uc["DISP"][r])
-            np.add.at(sw_t[r], en_[okk].astype(int), tonB[fb[okk]])
-            sw_ton[r] = tonB[fb[okk]].sum()
-        if switched.any():
-            T2 = min(int(np.nanmax(np.where(switched[:, isB], stab["end"], np.nan))) + 1, n_days)
+            # 날마다 실제로 판 무게 (검증 E02): 실패 확정 다음 날부터 들어오는 일감을 하루 능력만큼 처리하는 대기열
+            # D(t) = K(t) + min(0, min_{u≤t}(A(u) − K(u))). 상한 안에 못 끝낸 블록의 부분 반출도 날짜에 들어간다
+            A = np.zeros(n_days)
+            ad = (stab["fail_day"][r, fb] + 1).astype(int)
+            inside = ad < n_days
+            np.add.at(A, ad[inside], tonB[fb][inside])
+            A = np.cumsum(A)
+            Kd = np.asarray(K)
+            D = Kd + np.minimum(0.0, np.minimum.accumulate(A - Kd))
+            sw_t[r] = np.diff(D, prepend=0.0)
+            sw_cost[r] = sw_t[r] * uc["DISP"][r]
+            sw_ton[r] = D[-1]
+        if (sw_t > EPS).any():
+            T2 = min(int(np.flatnonzero((sw_t > EPS).any(axis=0)).max()) + 1, n_days)
             if T2 > T:
                 cur = {k: np.pad(v, ((0, 0), (0, T2 - T)), mode="edge") for k, v in cur.items()}
                 T = T2
@@ -600,10 +609,16 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
         bf[:, isC] = np.where(cc < n_days, cc, np.nan)
 
     # ---- 공통 시간축: 모든 기록 대상 사건(되메움, 안정화 혼합·전환 반출, 첫 식재 비용)이 끝난 날까지 곡선을 늘린다 ----
+    #   (검증 E01) 블록이 하나도 안 끝나도 계산 상한 안의 부분 작업(되메움·혼합·전환 반출)이 있던 마지막 날까지 남긴다
     last = [T - 1]
     for a in (bf[:, ~isC], stab["end"] if UB else None, phyto["first"] if UCn else None):
         if a is not None and np.isfinite(a).any():
             last.append(int(np.nanmax(a)))
+    for c in (D_bf, stab["mixed"] if UB else None, np.cumsum(sw_t, axis=1)):
+        if c is not None:
+            inc = np.flatnonzero((np.diff(c, axis=1, prepend=0.0) > EPS).any(axis=0))
+            if len(inc):
+                last.append(int(inc.max()))
     T = min(max(last) + 1, n_days)
     if T > cur["E"].shape[1]:
         cur = {k: np.pad(v, ((0, 0), (0, T - v.shape[1])), mode="edge") for k, v in cur.items()}
@@ -617,7 +632,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
         cost = cost + first[:, -1] / bd * uc["STAB"]
         remix_t = np.maximum(mixed - tonB_all, 0.0)
         cur["cost"] = cur["cost"] + np.cumsum(sw_cost[:, :T], axis=1)       # 전환 반출: 실은 날에 t × 반출 단가
-        cur["SW"] = np.cumsum(sw_t[:, :T], axis=1)                          # 전환 반출 누적 무게 (에너지 일별 기록용)
+        cur["SW"] = np.cumsum(sw_t[:, :T], axis=1)                          # 전환 반출 누적 무게 (실제로 판 날, 에너지 일별 기록용)
         cost = cost + sw_cost[:, :T].sum(axis=1)
     planted_ha = np.zeros(R)
     if UCn:

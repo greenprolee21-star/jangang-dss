@@ -114,9 +114,11 @@ def pareto(df: pd.DataFrame, x: str = "cost_p50", y: str = "months_p80", *more: 
 def optimize(start: dict, units, opts, p, mp, costs, general, weather, bid_won: float, target: float = 0.8,
              n_screen: int = 60, n_final: int = 200, max_steps: int = 8, progress=None) -> dict:
     f, e, tariff = fleet.load_params(), energy.load_params(), energy.load_tariff()
+    dig = bool(np.isin(units.method, ["D", "F"]).any())
+    # 안정화 실패 블록을 굴착·반출로 바꾸면 순수 안정화 계획도 굴착·반출 장비를 쓴다 (검증 E05)
+    sw = bool((units.method == "B").any()) and bool(p.get("STAB_FAIL_TO_DISP", 1))
     has = {"wash": bool((units.method == "D").any()), "shift": bool((units.method == "D").any()),
-           "stab": bool((units.method == "B").any()), "exc": bool(np.isin(units.method, ["D", "F"]).any()),
-           "haul": bool(np.isin(units.method, ["D", "F"]).any()), "backfill": True}
+           "stab": bool((units.method == "B").any()), "exc": dig or sw, "haul": dig or sw, "backfill": True}
     seen = {}
     caps = unit_caps(mp)
     start = {**start, "wash": min(int(start["wash"]), caps["wash"])}     # 출발 계획도 사례 최대를 넘지 않게
@@ -156,10 +158,15 @@ def optimize(start: dict, units, opts, p, mp, costs, general, weather, bid_won: 
     final = pd.DataFrame([ev({k: int(r[k]) for k in KEYS}, n_final) for _, r in allp[keep].iterrows()])
     if progress:
         progress(1.0)
-    ok = final[(final["on_time"] >= target) & np.isfinite(final["cost_p50"])]   # 원가 미정 계획은 비용순 추천에서 뺀다
+    # 비용순 추천은 원가가 모든 회차에서 정해지는 계획만 (원가 미정 회차가 하나라도 있으면 조건부 후보, 검증 E06)
+    determined = final["cost_undetermined"] <= 0
+    ok = final[(final["on_time"] >= target) & determined]
+    exploratory = False
     if len(ok):          # 목표를 맞추는 계획 중 총비용이 가장 낮은 것
         rec = ok.sort_values("cost_p50").iloc[0].to_dict()
-    else:                # 아무 계획도 못 맞추면 가장 빠른 계획 (그 P80이 이 장비 범위에서 가능한 기한)
+    else:                # 목표를 맞추는 확정 계획이 없으면 가장 빠른 계획을 '탐색용 대안'으로 (목표 달성으로 표시하지 않음)
         rec = final.sort_values(["months_p80", "cost_p50"]).iloc[0].to_dict()
+        exploratory = True
     return {"path": pd.DataFrame(path), "all": allp, "front": final.sort_values("cost_p50"), "recommended": rec,
-            "target_met": bool(len(ok)), "n_evaluated": len(seen)}
+            "target_met": bool(len(ok)), "exploratory": exploratory, "n_evaluated": len(seen),
+            "n_cost_undetermined": int((~determined).sum())}

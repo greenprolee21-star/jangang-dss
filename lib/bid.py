@@ -13,11 +13,26 @@ def penalty(bid: float, late_months: np.ndarray, rate_per_day: float, cap_ratio:
     return np.minimum(bid * rate_per_day * late_days, bid * cap_ratio)
 
 
+def loss_range(bid: float, cost: np.ndarray, late_months: np.ndarray, rate_per_day: float, cap_ratio: float) -> dict:
+    """입찰가 하나의 손실 확률 범위 (검증 E04). 분모는 전체 N회.
+    원가가 정해지지 않은 회차(NaN, 예: 안정화 실패 미해결)는 손실인지 알 수 없어 하한에서는 손실 아님, 상한에서는 손실로 센다.
+    기대 이익은 미정 회차가 있으면 NaN, 정해진 회차만의 평균은 profit_mean_known(조건부)으로 따로 준다."""
+    cost = np.asarray(cost, float)
+    if cost.size == 0:
+        raise ValueError("빈 원가 표본")
+    profit = bid - cost - penalty(bid, late_months, rate_per_day, cap_ratio)
+    und = np.isnan(profit)
+    loss = ~und & (profit < 0)
+    return {"lo": float(loss.mean()), "hi": float((loss | und).mean()), "undetermined": float(und.mean()),
+            "profit_mean": float(profit.mean()) if not und.any() else float("nan"),
+            "profit_mean_known": float(profit[~und].mean()) if (~und).any() else float("nan")}
+
+
 def loss_probability(bid: float, cost: np.ndarray, late_months: np.ndarray, rate_per_day: float,
                      cap_ratio: float) -> tuple[float, float]:
-    """(손실 확률, 기대 이익)"""
-    profit = bid - cost - penalty(bid, late_months, rate_per_day, cap_ratio)
-    return float((profit < 0).mean()), float(profit.mean())
+    """(손실 확률 상한, 기대 이익). 미정 회차는 손실로 보는 보수적 상한 (범위가 필요하면 loss_range)."""
+    r = loss_range(bid, cost, late_months, rate_per_day, cap_ratio)
+    return r["hi"], r["profit_mean"]
 
 
 def curve(bids: np.ndarray, cost, late_months, rate_per_day, cap_ratio) -> list[tuple[float, float, float]]:
@@ -25,8 +40,14 @@ def curve(bids: np.ndarray, cost, late_months, rate_per_day, cap_ratio) -> list[
 
 
 def bid_for_loss(target: float, cost, late_months, rate_per_day, cap_ratio) -> float:
-    """손실 확률이 target 이하가 되는 가장 낮은 입찰가 (이분 탐색)."""
-    lo, hi = float(np.min(cost)) * 0.5, float(np.max(cost)) * 3 + 1
+    """손실 확률(상한)이 target 이하가 되는 가장 낮은 입찰가 (이분 탐색). 원가가 모두 미정이거나 탐색 상한에서도 목표를
+    못 맞추면(미정 회차 비율이 target보다 크면) NaN = '정할 수 없음'. 항상 숫자를 돌려주지 않는다."""
+    cost = np.asarray(cost, float)
+    if not np.isfinite(cost).any():
+        return float("nan")
+    lo, hi = float(np.nanmin(cost)) * 0.5, float(np.nanmax(cost)) * 3 + 1
+    if loss_probability(hi, cost, late_months, rate_per_day, cap_ratio)[0] > target:
+        return float("nan")
     for _ in range(60):
         mid = (lo + hi) / 2
         p, _ = loss_probability(mid, cost, late_months, rate_per_day, cap_ratio)
