@@ -41,6 +41,44 @@ def design(d, rose, r0):
     return np.c_[np.ones(len(d)), np.log(d["r"] + r0), np.log(plume.dir_weight(rose, d["th"]))]
 
 
+def block_split(d: pd.DataFrame, size_m: float = 500.0, frac: float = 0.2, seed: int = SEED):
+    """측정·굴착(중도절단) 구획 모두를 같은 500 m 블록에 넣고, 블록의 frac를 검증용으로 뗀다 → (검증 여부, 블록 번호)."""
+    blk = (np.floor(d["x"] / size_m).astype(int) * 100000 + np.floor(d["y"] / size_m).astype(int)).to_numpy()
+    ub = np.unique(blk)
+    rng = np.random.default_rng(seed)
+    test_b = set(rng.choice(ub, size=int(len(ub) * frac), replace=False))
+    return np.array([b in test_b for b in blk]), blk
+
+
+def tacoma_block_cv(d: pd.DataFrame, rose, seed: int = SEED, n_train: int = 3000, n_test: int = 1500) -> dict:
+    """공간 블록 검증. r0 후보 선택·중도절단 추세 적합·잔차 베리오그램을 모두 훈련 블록만으로 하고, 검증 블록의 측정 구획은
+    예측 평가에만 쓴다 (검증 자료의 농도를 바꿔도 훈련 계수는 그대로)."""
+    te, blk = block_split(d, seed=seed)
+    tr = d[~te].reset_index(drop=True)
+    fits = {r0: plume.fit_tobit(design(tr, rose, r0), tr["z"].to_numpy(), tr["cens"].to_numpy()) for r0 in R0_GRID}
+    r0 = min(fits, key=lambda k: fits[k][2])
+    coef = fits[r0][0]
+    rng = np.random.default_rng(seed)
+    trm = tr[~tr["cens"]].reset_index(drop=True)                       # 훈련 블록의 측정 구획
+    tem = d[te & ~d["cens"].to_numpy()].reset_index(drop=True)          # 검증 블록의 측정 구획 (평가만)
+    res_tr = trm["z"].to_numpy() - design(trm, rose, r0) @ coef
+    pick = rng.choice(len(trm), size=min(VARIO_N, len(trm)), replace=False)
+    h, g, n = plume.empirical_variogram(trm["x"].to_numpy()[pick], trm["y"].to_numpy()[pick], res_tr[pick], VARIO_MAX_LAG)
+    nug, psill, rng_m = plume.fit_variogram(h, g, n)
+    tr_idx = rng.choice(len(trm), size=min(n_train, len(trm)), replace=False)
+    te_idx = rng.choice(len(tem), size=min(n_test, len(tem)), replace=False)
+    kr, _ = plume.krige(trm["x"].to_numpy()[tr_idx], trm["y"].to_numpy()[tr_idx], res_tr[tr_idx],
+                        tem["x"].to_numpy()[te_idx], tem["y"].to_numpy()[te_idx],
+                        {"VARIO_NUGGET": nug, "VARIO_PSILL": psill, "VARIO_RANGE_M": rng_m}, known_mean=0.0)
+    zt = tem["z"].to_numpy()[te_idx]
+    t_pred = design(tem, rose, r0) @ coef
+    t_pred = t_pred[te_idx]
+    return {"r0": r0, "coef": coef, "vario": (nug, psill, rng_m), "train_blocks": set(blk[~te]), "test_blocks": set(blk[te]),
+            "rmse_mean": float(np.sqrt(np.mean((trm["z"].to_numpy()[tr_idx].mean() - zt) ** 2))),
+            "rmse_trend": float(np.sqrt(np.mean((t_pred - zt) ** 2))),
+            "rmse_rk": float(np.sqrt(np.mean((t_pred + kr - zt) ** 2)))}
+
+
 def main():
     rose_t = plume.wind_rose(pd.read_csv(EXT / "wind_tacoma.csv")["dir_from_deg"])
     rose_j = plume.wind_rose(pd.read_csv(EXT / "wind_janghang.csv")["dir_from_deg"])
@@ -67,21 +105,12 @@ def main():
     p = {"DECAY_B": coef[1], "R0_M": r0, "WIND_BETA": coef[2], "VARIO_NUGGET": nug, "VARIO_PSILL": psill,
          "VARIO_RANGE_M": rng_m}
 
-    # 3) 타코마 안에서 검증: 500 m 블록 단위로 20%를 떼어 예측 (추세만 / 추세+크리깅)
-    blk = (np.floor(meas["x"] / 500).astype(int) * 1000 + np.floor(meas["y"] / 500).astype(int)).to_numpy()
-    ub = np.unique(blk)
-    test_b = set(rng.choice(ub, size=len(ub) // 5, replace=False))
-    te = np.array([b in test_b for b in blk])
-    tr_idx = rng.choice(np.where(~te)[0], size=3000, replace=False)
-    te_idx = rng.choice(np.where(te)[0], size=min(1500, te.sum()), replace=False)
-    t_pred = design(meas, rose_t, r0) @ coef
-    xs, ys = meas["x"].to_numpy(), meas["y"].to_numpy()
-    kr, _ = plume.krige(xs[tr_idx], ys[tr_idx], resid[tr_idx], xs[te_idx], ys[te_idx], p, known_mean=0.0)
-    zt = meas["z"].to_numpy()[te_idx]
-    rm_mean = float(np.sqrt(np.mean((meas["z"].to_numpy()[tr_idx].mean() - zt) ** 2)))
-    rm_trend = float(np.sqrt(np.mean((t_pred[te_idx] - zt) ** 2)))
-    rm_rk = float(np.sqrt(np.mean((t_pred[te_idx] + kr - zt) ** 2)))
-    print(f"타코마 블록 검증 RMSE(log): 평균만 {rm_mean:.3f} / 추세 {rm_trend:.3f} / 추세+크리깅 {rm_rk:.3f}")
+    # 3) 타코마 안에서 검증: 500 m 블록 단위로 20%를 먼저 떼고, r0·추세·베리오그램은 나머지 블록만으로 다시 맞춰 예측
+    #    (예전에는 전체 자료로 맞춘 계수로 검증 블록을 예측해 검증 누수가 있었다. 위 1)·2)의 전체 적합값은 배포용 계수다)
+    cvt = tacoma_block_cv(d, rose_t)
+    rm_mean, rm_trend, rm_rk = cvt["rmse_mean"], cvt["rmse_trend"], cvt["rmse_rk"]
+    print(f"타코마 블록 검증 RMSE(log, 훈련 블록만으로 적합 r0={cvt['r0']}): 평균만 {rm_mean:.3f} / 추세 {rm_trend:.3f} / "
+          f"추세+크리깅 {rm_rk:.3f}")
 
     # 4) 장항 적용: 실측 110점으로 농도 수준·숲 계수를 맞추고 묶음 교차검증
     lats, lons, elev = field.load_grid()
@@ -116,9 +145,9 @@ def main():
         ("VARIO_RANGE_M", rng_m, "m", "fitted", "잔차 베리오그램 상관거리"),
         ("N_MEASURED", int((~c).sum()), "개", "data", "타코마 측정 구획 수 (굴뚝 8 km 안)"),
         ("N_CENSORED", int(c.sum()), "개", "data", f"굴착 구획 수: 하한 {CENSOR_MGKG:.0f} mg/kg로 사용"),
-        ("CV_TACOMA_RMSE_MEAN", rm_mean, "log", "validation", "타코마 블록 검증: 평균값 하나로 예측"),
-        ("CV_TACOMA_RMSE_TREND", rm_trend, "log", "validation", "타코마 블록 검증: 추세식"),
-        ("CV_TACOMA_RMSE_RK", rm_rk, "log", "validation", "타코마 블록 검증: 추세+크리깅"),
+        ("CV_TACOMA_RMSE_MEAN", rm_mean, "log", "validation", "타코마 블록 검증(훈련 블록만으로 적합): 평균값 하나로 예측"),
+        ("CV_TACOMA_RMSE_TREND", rm_trend, "log", "validation", "타코마 블록 검증(훈련 블록만으로 적합): 추세식"),
+        ("CV_TACOMA_RMSE_RK", rm_rk, "log", "validation", "타코마 블록 검증(훈련 블록만으로 적합): 추세+크리깅"),
         ("JH_N", fit_f["n"], "개", "data", "장항 실측 시료 수 (논문 지점 14 + 양경 2014 구역 96)"),
         ("JH_LEVEL", fit_f["level"], "log mg/kg", "fitted", "장항 농도 수준 (숲 반영). 앱은 매번 다시 계산"),
         ("JH_GAMMA_FOREST", fit_f["gamma"], "log", "fitted", "숲비율 계수: 숲 100% 칸은 exp(γ)배"),

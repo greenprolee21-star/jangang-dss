@@ -68,8 +68,8 @@ def _nanmax_strict(a: np.ndarray) -> np.ndarray:
 
 
 def _need(res: dict) -> np.ndarray:
-    """준공 계산에 들어가는 블록 (전환하지 않은 안정화 실패 블록 제외)."""
-    return ~res["failed"] | res["switched"]
+    """준공 계산에 들어가는 블록 = 발주 범위의 모든 블록 (실패해도 빼지 않는다, process_sim의 준공 정의와 같음)."""
+    return np.ones_like(res["failed"], dtype=bool)
 
 
 # ---------------- 공정 단계별 시점 ----------------
@@ -104,7 +104,7 @@ def stage_times(res: dict) -> dict:
     nc = ~isC
     if nc.any():
         bf = np.where(need[:, nc], res["backfill"][:, nc], -1.0)
-        out["backfill"] = (np.nanmin(res["backfill"][:, nc], axis=1), _nanmax_strict(bf))
+        out["backfill"] = (_first_rise(cur["Bfill"]), _nanmax_strict(bf))      # 시작 = 실제로 처음 되메운 날
         pl = np.where(need[:, nc], res["plant"][:, nc], -1.0)
         out["plant"] = (np.nanmin(res["plant"][:, nc], axis=1), _nanmax_strict(pl))
         es = np.where(need[:, nc], res["established"][:, nc], -1.0)
@@ -113,9 +113,9 @@ def stage_times(res: dict) -> dict:
 
 
 def _q(x: np.ndarray, q: float) -> float:
-    """미완료(NaN)를 무한대로 본 분위수 (일 → 개월). 결과가 무한대면 NaN."""
-    v = np.quantile(np.where(np.isnan(x), np.inf, x), q)
-    return float(v) / DPM if np.isfinite(v) else float("nan")
+    """공통 분위수(process_sim.pq, nearest-rank, 미완료는 뒤)를 일 → 개월로. 상한 초과면 NaN."""
+    v = ps.pq(x, q)
+    return v / DPM if np.isfinite(v) else float("nan")
 
 
 def gantt(res: dict) -> pd.DataFrame:
@@ -233,7 +233,14 @@ def control_lines(res: dict, key: str, bd: float) -> pd.DataFrame | None:
     ck, unit = CONTROL[key]
     q = ps.daily_quantiles(res, ck)
     div = bd if unit == "t" else 1.0
-    tot = float(np.median(res["curves"][ck][:, -1])) / div
+    u = res["units"]
+    target = {"E": res["totals"]["ton"], "W": res["totals"]["ton_wash"],
+              "Bfill": float((u.ton[u.method != "C"]).sum()) / bd * div}       # 되메움 목표 = 식물정화 밖 블록 체적
+    if ck in target:
+        tot = float(target[ck]) / div
+    else:                     # 반출·안정화 혼합 총량은 불합격·재처리에 따라 회차마다 다르다 → 다 끝난 회차의 최종값 중앙값
+        fin = res["curves"][ck][res["complete"], -1]
+        tot = float(np.median(fin)) / div if len(fin) else float("nan")
     df = pd.DataFrame({"month": q["month"], "p10": q["p10"] / div, "p50": q["p50"] / div, "p90": q["p90"] / div})
     df["pct_p50"] = df["p50"] / max(tot, EPS)
     df.attrs["total"] = tot
@@ -344,9 +351,9 @@ def order_metrics(res: dict, origin: tuple, down: dict, wind: dict, standard: fl
             d = np.hypot(*np.diff(p, axis=0).T)
             move += float(d.sum())
             jumps += int((d > 75.0).sum())        # 50 m 블록 대각선(약 71 m)보다 멀면 붙어 있지 않은 블록으로 옮긴 것
-    return {"months_p50": float(np.nanmedian(mo)) if done.mean() >= .5 else np.nan,
+    return {"months_p50": _q(np.where(done, mo * DPM, np.nan), .5),
             "months_p80": _q(np.where(done, mo * DPM, np.nan), .8),
-            "on_time": float((res["late_days"] <= 0).mean()), "cost_p50": float(np.median(res["cost"])),
+            "on_time": ps.on_time_share(res), "cost_p50": ps.pq(res["cost"], .5),
             "resid_months": float(np.nanmedian(resid)), "hi_clean_months": float(np.nanmedian(hi_c)),
             "move_km": move / 1000, "jumps": jumps,
             "water": float(np.median(_exposure_overlap(res, down, False))),

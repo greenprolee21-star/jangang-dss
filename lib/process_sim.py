@@ -65,7 +65,6 @@ EFF_GRID = np.arange(1000) * EFF_STEP           # 0 ~ 99.9 %
 DAYS_PER_MONTH_CAL = 365.25 / 12
 NOMINAL_YEAR = 2027                             # 요일·공휴일 계산용 달력 연도 (날씨는 과거 연도에서 가져온다)
 EPS = 1e-6
-MAX_SUB = 12                                    # 하루 안에서 블록 경계를 넘는 처리 단계 상한
 ORDERS = {"zone_asc": "구역 1 → 2 → 3 (낮은 농도부터), 구역 안은 굴뚝에서 가까운 순",
           "zone_desc": "구역 3 → 2 → 1 (높은 농도부터), 구역 안은 굴뚝에서 가까운 순",
           "near": "구역 상관없이 굴뚝(세척 플랜트 자리 가정)에서 가까운 순",
@@ -425,7 +424,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     failD = units.fail[isX][isD]
     sd = p["WASH_BATCH_SD"]
 
-    E, W, stock, queue, Qin, H, back, vpile, cost, qF = (np.zeros(R) for _ in range(10))   # qF = 반출 대기 중 반출 공법 흙
+    E, W, stock, queue, Qin, H, back, vpile, cost, qF, HF = (np.zeros(R) for _ in range(11))   # qF = 반출 대기 중 반출 공법 흙, HF = 그 흙의 반출 누계
     charge_reject = not costing.wash_covers_reject(basis)    # 장항 정화단가에는 세척 불합격토 처리비가 들어 있다
     v_in = np.zeros((n_days + v_lag + 1, R))                  # 날마다 검증 결과가 나오는 처리토 (t)
     cnt = {k: np.zeros(R, int) for k in ("work", "rain", "exc_full", "plant_starved", "plant_blocked", "pile_full")}
@@ -438,6 +437,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
             hF = np.where(queue > EPS, h * qF / np.maximum(queue, EPS), 0.0)      # 실은 흙 중 반출 공법 흙 (섞여 있다고 봄)
             queue -= h
             qF = np.maximum(qF - hF, 0.0)
+            HF += hF
             H += h
             cost += (h if charge_reject else hF) * uc["DISP"]
             # 2) 세척 (야적장 흙을 먼저 쌓인 것부터)
@@ -447,7 +447,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
                 e = e_site + (rng.normal(0, sd, R) if sd > 0 else 0.0)
                 col = np.rint(np.clip(e, 0, EFF_GRID[-1]) / EFF_STEP).astype(int)
                 blocked, pfull = np.zeros(R, bool), np.zeros(R, bool)
-                for _ in range(MAX_SUB):
+                for _ in range(UD + 2):              # 블록 경계를 넘을 때마다 한 단계. 진척이 없으면 끝 (구현 상한이 능력을 깎지 않게)
                     u = np.clip(np.searchsorted(cumD, W, "right") - 1, 0, UD - 1)
                     f = w_fine + (1 - w_fine) * failD[u, col].astype(float)     # 불합격 = 세립분 + 기준 초과 조립분
                     room = np.maximum(q_cap - queue, 0.0)
@@ -469,12 +469,14 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
                     W = _snap(W + amt, cumD, u)
                     cap -= amt
                     cost += amt / bd * uc["WASH"]
+                else:
+                    raise RuntimeError("세척 하루 처리 단계가 블록 수를 넘음 (진척 판정 오류)")
                 cnt["plant_blocked"] += blocked
                 cnt["pile_full"] += pfull
             # 3) 굴착 (굴착 순서대로)
             cap = np.where(ok, exc_day, 0.0)
             full = np.zeros(R, bool)
-            for _ in range(MAX_SUB):
+            for _ in range(U + 2):
                 u = np.clip(np.searchsorted(cum, E, "right") - 1, 0, U - 1)
                 dU = isD[u]
                 room = np.maximum(np.where(dU, s_cap - stock, q_cap - queue), 0.0)
@@ -489,6 +491,8 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
                 Qin += toq
                 E = _snap(E + amt, cum, u)
                 cap -= amt
+            else:
+                raise RuntimeError("굴착 하루 처리 단계가 블록 수를 넘음 (진척 판정 오류)")
             cnt["exc_full"] += full
         rel = v_in[d]                                         # 4) 그날 검증 결과가 나온 처리토 → 되메움 가능 (휴일에도)
         if (rel > 0).any():
@@ -531,6 +535,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     passes = np.zeros((R, NU), int)
     mixed = np.zeros(R)
     sw_cost = np.zeros((R, n_days))
+    sw_t = np.zeros((R, n_days))                                   # 날마다 전환 반출한 무게 (t)
     sw_ton = np.zeros(R)
     if UB and p.get("STAB_FAIL_TO_DISP", 1) and stab["failed"].any():
         # 안정화 실패 블록 → 굴착·반출 장비가 세척·반출 공법 흙을 다 처리한 뒤 파서 바로 싣는다
@@ -554,6 +559,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
             stab["end"][r, fb[okk]] = en_[okk]
             switched[r, bidx[fb[okk]]] = True
             np.add.at(sw_cost[r], en_[okk].astype(int), tonB[fb[okk]] * uc["DISP"][r])
+            np.add.at(sw_t[r], en_[okk].astype(int), tonB[fb[okk]])
             sw_ton[r] = tonB[fb[okk]].sum()
         if switched.any():
             T2 = min(int(np.nanmax(np.where(switched[:, isB], stab["end"], np.nan))) + 1, n_days)
@@ -563,25 +569,12 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     if UB:
         exc_start[:, isB], exc_end[:, isB], clean[:, isB] = stab["start"], stab["end"], stab["clean"]
         failed[:, isB], passes[:, isB] = stab["failed"], stab["passes"]
-        m = stab["mixed"][:, :T]                                   # 누적 섞은 무게
         mixed = stab["mixed"][:, -1]
-        cur["cost"] = cur["cost"] + m / bd * uc["STAB"][:, None]   # 섞은 날에 m³ × 단가
-        cur["Bmix"] = m
-        cost = cost + mixed / bd * uc["STAB"]
-        cur["cost"] = cur["cost"] + np.cumsum(sw_cost[:, :T], axis=1)       # 전환 반출: 실은 날에 t × 반출 단가
-        cost = cost + sw_cost.sum(axis=1)
     phyto_start = np.full((R, NU), np.nan)
     replant_ha = np.zeros(R)
     if UCn:
         phyto_start[:, isC], clean[:, isC] = phyto["first"], phyto["clean"]
         replant_ha = phyto["replant_ha"]
-        c_once = units.area_ha[isC] * 1e4 * est.FT2_PER_M2                 # ft² (정적 견적과 같은 면적 단가)
-        pc = np.zeros((R, T))
-        for r in range(R):
-            okf = ~np.isnan(phyto["first"][r]) & (phyto["first"][r] < T)
-            np.add.at(pc[r], phyto["first"][r, okf].astype(int), c_once[okf] * uc["PHYTO"][r])
-        cur["cost"] = cur["cost"] + np.cumsum(pc, axis=1)
-        cost = cost + c_once.sum() * uc["PHYTO"]
     # ---- 되메움·정지 (안정화는 복토·정지): 정화 완료 순서대로 줄을 서서 되메움 조가 하루 능력만큼 처리 ----
     # 누적 처리량 D(t) = K(t) + min(0, min_{u≤t}(A(u) − K(u)))  (A = 그날까지 들어온 체적, K = 그날까지 능력)
     bf = np.full((R, NU), np.nan)
@@ -602,10 +595,41 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
         b = np.searchsorted(D_bf[r], np.cumsum(vol[order]) - 1e-6, side="left").astype(float)
         b[b >= n_days] = np.nan
         bf[r, order] = b
-    cur["Bfill"] = D_bf[:, :T]
     if UCn:                                                       # 식물정화는 흙을 옮기지 않아 되메움이 없다
         cc = clean[:, isC]
         bf[:, isC] = np.where(cc < n_days, cc, np.nan)
+
+    # ---- 공통 시간축: 모든 기록 대상 사건(되메움, 안정화 혼합·전환 반출, 첫 식재 비용)이 끝난 날까지 곡선을 늘린다 ----
+    last = [T - 1]
+    for a in (bf[:, ~isC], stab["end"] if UB else None, phyto["first"] if UCn else None):
+        if a is not None and np.isfinite(a).any():
+            last.append(int(np.nanmax(a)))
+    T = min(max(last) + 1, n_days)
+    if T > cur["E"].shape[1]:
+        cur = {k: np.pad(v, ((0, 0), (0, T - v.shape[1])), mode="edge") for k, v in cur.items()}
+    remix_t = np.zeros(R)                                           # 다시 섞은 무게: 단가가 정해지지 않은 재처리 (원가에 넣지 않음)
+    if UB:
+        tonB_all = float(units.ton[isB].sum())
+        m = stab["mixed"][:, :T]                                   # 누적 섞은 무게 (재처리 포함)
+        first = np.minimum(m, tonB_all)                            # 처음 섞은 무게만 단가 × 물량 (STAB_JH는 안정화·복토·식생 묶음 단가)
+        cur["cost"] = cur["cost"] + first / bd * uc["STAB"][:, None]
+        cur["Bmix"] = m
+        cost = cost + first[:, -1] / bd * uc["STAB"]
+        remix_t = np.maximum(mixed - tonB_all, 0.0)
+        cur["cost"] = cur["cost"] + np.cumsum(sw_cost[:, :T], axis=1)       # 전환 반출: 실은 날에 t × 반출 단가
+        cur["SW"] = np.cumsum(sw_t[:, :T], axis=1)                          # 전환 반출 누적 무게 (에너지 일별 기록용)
+        cost = cost + sw_cost[:, :T].sum(axis=1)
+    planted_ha = np.zeros(R)
+    if UCn:
+        c_once = units.area_ha[isC] * 1e4 * est.FT2_PER_M2                 # ft² (정적 견적과 같은 면적 단가)
+        pc = np.zeros((R, T))
+        for r in range(R):
+            okf = ~np.isnan(phyto["first"][r]) & (phyto["first"][r] < T)
+            np.add.at(pc[r], phyto["first"][r, okf].astype(int), c_once[okf] * uc["PHYTO"][r])
+            planted_ha[r] = units.area_ha[isC][okf].sum()
+        cur["cost"] = cur["cost"] + np.cumsum(pc, axis=1)
+        cost = cost + pc.sum(axis=1)
+    cur["Bfill"] = D_bf[:, :T]
     md = dates.month * 100 + dates.day
     window = (((md >= p["PLANT_SPRING_START"]) & (md <= p["PLANT_SPRING_END"]))
               | ((md >= p["PLANT_FALL_START"]) & (md <= p["PLANT_FALL_END"])))
@@ -617,21 +641,46 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     plant[okb] = nxt[bf[okb].astype(int)]
 
     established = plant + p["VEG_ESTABLISH_MONTHS"] * DAYS_PER_MONTH_CAL
-    need = ~failed | switched                                 # 전환하지 않은 안정화 실패 블록은 준공 계산에서 뺀다
-    miss = (need & np.isnan(bf)).any(axis=1) | ~need.any(axis=1)
-    finish = np.where(miss, np.nan, np.max(np.where(need & ~np.isnan(bf), bf, -1), axis=1))
+    # ---- 준공: 발주 범위의 모든 블록이 정화·되메움(식물정화는 기준 도달)을 마쳐야 유한한 날짜 ----
+    unresolved = (failed & ~switched).any(axis=1)              # 안정화 실패 뒤 반출로 바꾸지 않은(또는 못 바꾼) 블록이 남음
+    miss = np.isnan(bf).any(axis=1)
+    finish = np.where(miss, np.nan, np.nanmax(np.where(np.isnan(bf), -1.0, bf), axis=1))
+    status = np.where(~miss, "complete", np.where(unresolved, "unresolved_failure", "horizon_exceeded"))
     # 착수 뒤 준공(못 끝나면 계산한 마지막 날)까지의 작업일과 그중 비·한파로 굴착·운반·혼합을 멈춘 날
     upto = np.where(np.isnan(finish), T - 1, finish).astype(int)
     cnt["work"] = np.cumsum(active)[upto]
     cnt["rain"] = np.cumsum(active[None, :] & ~dry, axis=1)[np.arange(R), upto]
     months = (finish + 1) / DAYS_PER_MONTH_CAL
     late_days = finish + 1 - opts["DEADLINE_MONTHS"] * DAYS_PER_MONTH_CAL
+    # ---- 원가: 집행액(상한까지) vs 완공 예상원가 ----
+    spent = cost.copy()
+    remain = np.zeros(R)
+    Wf = cur["W"][:, -1] if U else np.zeros(R)
+    remain += np.maximum(totalD - Wf, 0.0) / bd * uc["WASH"]                       # 아직 안 씻은 세척 물량 × 세척 단가
+    remain += np.maximum((total - totalD) - HF, 0.0) * uc["DISP"]                  # 아직 안 실은 반출 공법 흙 × 반출 단가
+    if UB:
+        remain += np.maximum(float(units.ton[isB].sum()) - np.minimum(mixed, units.ton[isB].sum()), 0.0) / bd * uc["STAB"]
+    if UCn:
+        remain += (units.area_ha[isC].sum() - planted_ha) * 1e4 * est.FT2_PER_M2 * uc["PHYTO"]
+    known = ~unresolved                                                            # 실패 블록의 처리 방법·비용은 모른다
+    if charge_reject:                                                              # FRTR: 안 씻은 흙의 불합격토 반출비는 모른다
+        known &= (Wf >= totalD - EPS) | (totalD <= 0)
+        remain += np.maximum(cur["queue"][:, -1] - qF, 0.0) * uc["DISP"]           # 이미 나온 불합격토 중 남은 반출
+    completion = np.where(known, spent + np.where(miss, remain, 0.0), np.nan)
+    cost_status = np.where(~known, "undetermined", np.where(miss, "estimated_remaining", "complete"))
+    unpriced = []
+    if UCn:
+        unpriced.append("식물정화 해마다 다시 심기·수확·폐기비")
+    if (remix_t > 0).any():
+        unpriced.append("안정화 재처리(다시 섞기)·재시험비")
     return {"runs": R, "units": units, "dates": dates, "work": work, "mob_days": mob,
             "exc_start": exc_start, "exc_end": exc_end, "clean": clean, "backfill": bf, "plant": plant,
             "failed": failed, "switched": switched, "passes": passes, "established": established,
             "phyto_start": phyto_start, "replant_ha": replant_ha, "r_phyto": r_phyto,
-            "finish_day": finish, "months": months, "late_days": late_days,
-            "curves": cur, "counts": cnt, "direct": cost, "cost": cost,
+            "finish_day": finish, "months": months, "late_days": late_days, "status": status,
+            "complete": ~miss, "unresolved": unresolved,
+            "curves": cur, "counts": cnt, "direct": completion, "cost": completion, "spent_cost": spent,
+            "cost_status": cost_status, "unpriced": unpriced, "remix_ton": remix_t,
             "e_site": e_site, "wash_rate": wash_rate, "stab_rate": stab_rate, "stab_red": red_site, "uc": uc,
             "w_fine": w_fine, "weather_year": wyear, "dry": dry & active[None, :], "wash_ok": wash_ok & active[None, :],
             "caps": {"stock_t": s_cap, "queue_t": q_cap, "treated_t": v_cap, "verify_days": v_lag,
@@ -643,18 +692,47 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
 
 
 # ---------------- 화면용 요약 ----------------
+def pq(x, q: float) -> float:
+    """전체 N회 표본의 분위수 (경험적 누적분포의 역함수, nearest-rank: 정렬한 값의 ceil(q·N)−1번째, 보간 없음).
+    NaN(계산 상한 안 미완료, 비용 미정)은 가장 뒤에 둔다. 고른 순위가 그런 회차면 inf를 돌려준다 = '상한 초과/미정'
+    (영원히 안 끝난다는 뜻이 아님). 모든 화면·최적화가 이 함수로 공기·원가 분위수를 낸다."""
+    x = np.asarray(x, float).ravel()
+    if x.size == 0:
+        raise ValueError("빈 표본")
+    if not (0 < q <= 1):
+        raise ValueError(f"q는 (0, 1] 범위: {q}")
+    s = np.sort(np.where(np.isnan(x), np.inf, x))
+    return float(s[int(np.ceil(q * x.size)) - 1])
+
+
+def fmt_q(v: float, unit: str = "", f: str = "{:,.1f}", undetermined: str = "상한 초과") -> str:
+    """pq 값 표시: inf면 '상한 초과'(공기) 또는 '미정'(원가)."""
+    return undetermined if not np.isfinite(v) else f.format(v) + unit
+
+
+def on_time_share(res: dict) -> float:
+    """기한 안 준공 확률 = 전체 N회 중 기한 안에 모든 블록을 끝낸 회차 비율. 계산 상한이 기한보다 길어서 상한 안에
+    못 끝난 회차는 기한도 넘긴 것으로 확정된다 (상한이 기한보다 짧으면 판정할 수 없어 ValueError)."""
+    late = res["late_days"]
+    return float((np.isfinite(late) & (late <= 0)).mean())
+
+
 def schedule_summary(res: dict, deadline_months: float) -> dict:
     """③·④ 화면용 요약: 준공(개월)·원가 분포와 기한 준수 확률. 시뮬레이션 상한 안에 못 끝난 회차는 공기 NaN,
-    늦은 개월 수 무한대(지체상금 상한까지)로 둔다. 늦은 개월 = 늦은 날수 ÷ (365/12) (lib/bid.py와 같은 한 달)."""
+    늦은 개월 수 무한대(지체상금 상한까지)로 둔다. 늦은 개월 = 늦은 날수 ÷ (365/12) (lib/bid.py와 같은 한 달).
+    분위수는 pq(전체 N회, 미완료·미정은 '상한 초과/미정' = NaN으로 돌려준다)."""
     mo, late = res["months"], res["late_days"]
     done = np.isfinite(mo)
     late_m = np.where(np.isfinite(late), late, np.inf) / (365 / 12)
+    nan_if_inf = lambda v: v if np.isfinite(v) else float("nan")
+    horizon_m = len(res["dates"]) / DAYS_PER_MONTH_CAL if "dates" in res else np.inf
+    if deadline_months > horizon_m:
+        raise ValueError("기한이 계산 상한보다 길어 미완료 회차의 기한 준수를 판정할 수 없음")
     return {"months": mo, "late_months": late_m, "cost": res["cost"], "runs": res["runs"],
-            "unfinished": float((~done).mean()), "on_time": float((late <= 0).mean()),
-            "months_p50": float(np.nanmedian(mo)) if done.mean() >= 0.5 else float("nan"),
-            "months_p90": float(np.nanquantile(mo, 0.9)) if done.mean() >= 0.9 else float("nan"),
-            "cost_p10": float(np.quantile(res["cost"], 0.1)), "cost_p50": float(np.median(res["cost"])),
-            "cost_p90": float(np.quantile(res["cost"], 0.9))}
+            "unfinished": float((~done).mean()), "on_time": float((np.isfinite(late) & (late <= 0)).mean()),
+            "months_p50": nan_if_inf(pq(mo, .5)), "months_p80": nan_if_inf(pq(mo, .8)), "months_p90": nan_if_inf(pq(mo, .9)),
+            "cost_p10": nan_if_inf(pq(res["cost"], .1)), "cost_p50": nan_if_inf(pq(res["cost"], .5)),
+            "cost_p90": nan_if_inf(pq(res["cost"], .9)), "cost_undetermined": float(np.isnan(res["cost"]).mean())}
 
 
 def month_grid(res: dict) -> np.ndarray:

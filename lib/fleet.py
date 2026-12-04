@@ -4,9 +4,8 @@
 FRTR RACER 단가에는 동원 거리 입력과 'TOTAL MARKED-UP COSTS'가 있으며(SRC-FRTR-WASHPDF), EPA 지침의 단가에도 동원·해체와 업체
 마크업이 들어 있다(SRC-EPA-FSCOST2000). 그래서 반입·반출비, 현장 관리비, 일반관리비를 단가 위에 다시 더하지 않는다
 (docs/evidence_audit/cost.md F1·E9). 계획끼리는 다음 차액만 비교한다 (정부 입찰·계약 집행기준 제73조·제76조, SRC-LAW-EXEC73).
-  1. 공기 변화 간접비 (제73조①): (공기 − 기준 공기) × 간접노무 인원 × 월 임금. 연장이면 +, 단축이면 −.
-     기준 공기 = 발주 준공 기한(DEADLINE_MONTHS, 가정). 단가가 어느 공기를 전제로 만들어졌는지는 [미확인]이라, 단가에 든 현장
-     관리비가 기한만큼의 값이라고 가정한다. 경비(제73조③ 지급임차료·가설비 등)는 값이 없어 넣지 않았다 [미확인].
+  1. 공기 변화 간접비 (제73조①): 2026-12-04부터 넣지 않는다(미산정). 기준 공기로 발주 기한을 쓰면 계약 기한만 바꿔도 같은
+     공사의 원가가 바뀌고 음수 원가까지 나와서다. 단가의 기준 공기 근거가 생기면 schedule_delta로 다시 넣는다.
   2. 장비 유휴비 (제73조⑤): 보유장비 = (장비가격 × 시간당 장비손료계수) × (연간표준가동시간 ÷ 365일) × 유휴일수 × 1/2,
      임대장비(세척 플랜트) = 유휴 기간 중 실제로 부담한 임대료(PLANT_IDLE_KRW_DAY, 가정).
      유휴일 = 현장에 있던 기간(처음 일한 날 ~ 마지막 일한 날)의 작업일 중 날씨로는 일할 수 있었는데 진척이 없는 날
@@ -108,8 +107,10 @@ def time_costs(res: dict, opts: dict, p: dict, f: dict, bid_won: float | None = 
         present[k] = pr if len(pr) else np.zeros(R)
         idle[k] = idl if len(idl) else np.zeros(R)
     idle_cost = sum(idle[k] * day[k] * units[k] for k in KEYS)
-    months = np.where(np.isfinite(res["months"]), res["months"], T / (365.25 / 12))
-    sched = schedule_delta(months, opts, f)
+    # 공기 변화 간접비(제73조①)는 넣지 않는다: '기준 공기'로 쓰던 발주 기한은 계약 조건일 뿐, 단가가 어느 공기를 전제로
+    # 만들어졌는지 근거가 없다. 기한만 바꿔도 같은 공사의 원가가 바뀌는(기한이 길면 음수 원가까지) 오류가 났다(검증 R05·R06).
+    # 근거 있는 기준 공기를 찾기 전까지 이 항목은 '미산정'이다 (0원이라는 뜻이 아님).
+    sched = np.zeros(R)
     pen = np.zeros(R)
     if bid_won is not None:
         late_m = np.where(np.isfinite(res["late_days"]), res["late_days"], np.inf) / bidm.DAYS_PER_MONTH
@@ -118,4 +119,4 @@ def time_costs(res: dict, opts: dict, p: dict, f: dict, bid_won: float | None = 
     extra = (idle_cost + sched) * ga
     return {"idle": idle_cost * ga, "sched": sched * ga, "penalty": pen, "extra": extra,
             "total": res["cost"] + extra + pen, "idle_days": idle, "present_days": present,
-            "trucks_per_crew": trucks_per_crew(opts, f), "day_cost": day, "ref_months": opts["DEADLINE_MONTHS"]}
+            "trucks_per_crew": trucks_per_crew(opts, f), "day_cost": day, "sched_status": "미산정 (기준 공기 근거 없음)"}

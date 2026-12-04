@@ -143,8 +143,16 @@ def fit(K: np.ndarray, z: np.ndarray, f: np.ndarray, bg_fixed: float | None = No
     res = pred(r.x) - z
     bg, q, g = unpack(r.x)
     k = (1 if fixed else 2) + G
+    # 식별 검사(수치 기준): 배출원 세기 Q가 최적화 하한(log −12)에 붙었거나, 실측 지점에서 배경 기여가 거의 전부면
+    # 시설별 기여는 이 자료로 구분되지 않는다. 0.999는 수치 판정용 값이며 환경 기준이 아니다
+    qi = r.x[(0 if fixed else 1):(0 if fixed else 1) + G]
+    at_bound = qi <= lo[(0 if fixed else 1):(0 if fixed else 1) + G] + 1e-3
+    bg_share = float(np.mean(bg / (bg + K @ q))) if len(z) else float("nan")
+    identified = bool(r.success) and not at_bound.all() and bg_share < 0.999
     return {"bg": float(bg), "Q": q, "gamma": float(g), "bg_fixed": fixed,
-            "resid_sd": float(np.sqrt(np.sum(res ** 2) / max(len(z) - k, 1))), "n": len(z), "k": k, "theta": r.x}
+            "resid_sd": float(np.sqrt(np.sum(res ** 2) / max(len(z) - k, 1))), "n": len(z), "k": k, "theta": r.x,
+            "converged": bool(r.success), "Q_at_bound": at_bound, "bg_share_at_points": bg_share,
+            "facility_identified": identified}
 
 
 def predict(K: np.ndarray, f: np.ndarray, ft: dict) -> np.ndarray:
@@ -188,7 +196,8 @@ def select_ground_shape(m, f_pt, srcs, p, rose) -> dict:
             cv = grouped_cv(m, f_pt, srcs, p, rose, L, b)
             table.append({"L": L, "b": b, "rmse_log": cv["rmse_log"], "cv": cv})
     best = min(table, key=lambda t: t["rmse_log"])
-    return {"L": best["L"], "b": best["b"], "cv": best["cv"],
+    # 이 cv는 후보 15개 중 하나를 고른 바로 그 교차검증이라 '튜닝용' 점수다 (독립 성능 아님, 중첩 검증은 하지 않았다)
+    return {"L": best["L"], "b": best["b"], "cv": best["cv"], "cv_kind": "tuning",
             "table": [{k: v for k, v in t.items() if k != "cv"} for t in table]}
 
 

@@ -15,7 +15,8 @@
   지체상금 제외), 공기 중앙값·P90, 기준·기한 달성 확률
 - 반출 물량 = 반출(F) 구역 물량 + 세척(D) 구역 물량 × 세척 불합격 비율(뽑기 중앙값)
 - 생태적 공법 물량 = 식물정화(C) 구역 물량. 화학·물리적 = 세척(D)·안정화(B)·반출(F)
-- 단위 원가 = 원가 중앙값 ÷ (전체 물량 × 기준·기한 달성 확률) → 기준을 맞출 것으로 기대되는 1 m³당 원가
+- 단위 원가 = 원가 중앙값 ÷ (전체 물량 × 기준·기한 달성 확률) → '프로젝트 성공 확률로 보정한 1 m³당 원가'라는 지표.
+  기한 안에 실제로 처리될 기대 물량과는 다르다(성공 확률은 프로젝트 전체가 기준·기한을 다 맞출 확률)
 """
 from dataclasses import dataclass, field
 
@@ -27,7 +28,7 @@ from lib import estimate as est, sizing
 OBJECTIVES = {
     "cost": "비용 중심 · 원가 중앙값 최소",
     "time": "기간 중심 · 공기 P90 최소",
-    "value": "비용 대비 효과 · 달성 1 m³당 원가 최소",
+    "value": "비용 대비 효과 · 성공 확률로 보정한 1 m³당 원가 최소",
     "policy": "정책 중심 · 정책 점수 최대",
 }
 SHORT = {"cost": "비용 중심", "time": "기간 중심", "value": "비용 대비 효과", "policy": "정책 중심"}
@@ -222,6 +223,7 @@ def choose(df: pd.DataFrame, mode: str) -> tuple[pd.DataFrame, float]:
 
 def pick_plan(front: pd.DataFrame, mode: str, target: float) -> tuple[dict, bool]:
     """3단계 파레토 앞면에서 모드에 맞는 장비 계획 (반환: 계획, 목표 충족 여부)."""
+    front = front[np.isfinite(front["cost_p50"])] if np.isfinite(front["cost_p50"]).any() else front   # 원가 미정 제외
     pool = front[front["on_time"] >= target]
     met = not pool.empty
     pool = pool if met else front

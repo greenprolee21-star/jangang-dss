@@ -46,13 +46,39 @@ def evaluate(plan: dict, units, opts, p, mp, costs, general, weather, n_runs: in
     en = energy.account(res, oo, pp, e, f, tariff)
     mo = res["months"]
     done = np.isfinite(mo)
-    p80 = float(np.quantile(np.where(done, mo, np.inf), 0.8))
-    return {**plan, "runs": res["runs"], "months_p50": float(np.nanmedian(mo)) if done.mean() >= 0.5 else np.inf,
-            "months_p80": p80, "on_time": float((res["late_days"] <= 0).mean()), "unfinished": float((~done).mean()),
-            "cost_p50": float(np.median(tc["total"])), "cost_p90": float(np.quantile(tc["total"], 0.9)),
-            "direct_p50": float(np.median(res["cost"])), "extra_p50": float(np.median(tc["extra"])),
+    # 공통 분위수(ps.pq): 전체 N회, 미완료·원가 미정은 맨 뒤 → 그 순위면 inf (= 상한 초과 / 미정)
+    return {**plan, "runs": res["runs"], "months_p50": ps.pq(mo, .5), "months_p80": ps.pq(mo, .8),
+            "on_time": ps.on_time_share(res), "unfinished": float((~done).mean()),
+            "cost_p50": ps.pq(tc["total"], .5), "cost_p90": ps.pq(tc["total"], .9),
+            "cost_undetermined": float(np.isnan(tc["total"]).mean()),
+            "direct_p50": ps.pq(res["cost"], .5), "extra_p50": float(np.median(tc["extra"])),
             "penalty_p50": float(np.median(tc["penalty"])), "co2_p50": float(np.median(en["co2_t"])),
             "mwh_p50": float(np.median(en["mwh"])), "elec_p50": float(np.median(en["elec_krw"]))}
+
+
+def shortening(base: dict, c: dict) -> float:
+    """P80 공기를 얼마나 줄였나 (개월). 둘 다 상한 초과(inf)면 inf − inf 대신 미완료 비율이 준 만큼을 큰 값으로 본다."""
+    b, x = base["months_p80"], c["months_p80"]
+    if np.isfinite(b) and np.isfinite(x):
+        return b - x
+    if not np.isfinite(b) and np.isfinite(x):
+        return 1e6                                     # 상한 초과 → 끝나는 계획
+    if np.isfinite(b) and not np.isfinite(x):
+        return -1e6
+    return (base["unfinished"] - c["unfinished"]) * 1e3
+
+
+def improves(base: dict, c: dict, min_months: float = 0.5) -> bool:
+    """다음 걸음으로 옮길 만큼 나아졌나: P80이 0.5개월 넘게 줄거나, 상한 초과에서 끝나는 계획이 되거나,
+    둘 다 상한 초과면 미완료 비율이 줄었을 때 (NaN 비교로 탐색이 멈추지 않게)."""
+    b, x = base["months_p80"], c["months_p80"]
+    if np.isfinite(b) and np.isfinite(x):
+        return b - x > min_months
+    if not np.isfinite(b) and np.isfinite(x):
+        return True
+    if not np.isfinite(b) and not np.isfinite(x):
+        return c["unfinished"] < base["unfinished"] - 1e-9
+    return False
 
 
 def neighbors(plan: dict, has: dict, caps: dict | None = None) -> list:
@@ -75,12 +101,12 @@ def neighbors(plan: dict, has: dict, caps: dict | None = None) -> list:
     return out
 
 
-def pareto(df: pd.DataFrame, x: str = "cost_p50", y: str = "months_p80") -> pd.Series:
-    """x·y 둘 다 작을수록 좋은 파레토 앞면 표시."""
-    vals = df[[x, y]].to_numpy()
+def pareto(df: pd.DataFrame, x: str = "cost_p50", y: str = "months_p80", *more: str) -> pd.Series:
+    """모든 축이 작을수록 좋은 파레토 앞면 표시 (축은 2개 이상)."""
+    vals = df[[x, y, *more]].to_numpy(float)
     front = np.ones(len(df), bool)
     for i in range(len(df)):
-        dom = (vals[:, 0] <= vals[i, 0]) & (vals[:, 1] <= vals[i, 1]) & ((vals[:, 0] < vals[i, 0]) | (vals[:, 1] < vals[i, 1]))
+        dom = (vals <= vals[i]).all(axis=1) & (vals < vals[i]).any(axis=1)
         front[i] = not dom.any()
     return pd.Series(front, index=df.index)
 
@@ -113,22 +139,24 @@ def optimize(start: dict, units, opts, p, mp, costs, general, weather, bid_won: 
         # 걸음 규칙: 지체상금을 뺀 비용(처리 원가 + 계획 간 차액)을 1원 더 쓸 때 P80 공기가 가장 많이 주는 장비를 늘린다.
         # 지체상금은 상한(계약금액의 30%)에 닿으면 계획끼리 차이가 없어 걸음 규칙에서 뺀다 (총비용 비교에는 넣는다)
         def gain(c):
-            dm = base["months_p80"] - c["months_p80"]
+            dm = shortening(base, c)
             dc = (c["cost_p50"] - c["penalty_p50"]) - (base["cost_p50"] - base["penalty_p50"])
-            if not np.isfinite(dm):
-                dm = 1e6 if np.isfinite(c["months_p80"]) else 0.0
+            if not np.isfinite(dc):                     # 원가 미정 후보는 싸다고 보지 않는다
+                dc = np.inf if not np.isfinite(c["cost_p50"]) else -np.inf
             return dm / max(dc, 1e6) if dc > 0 else dm * 1e3
         k, best = max(cands, key=lambda c: gain(c[1]))
-        if not (base["months_p80"] - best["months_p80"] > 0.5):
+        if not improves(base, best):
             break
         cur = {kk: best[kk] for kk in KEYS}
         path.append({"step": step, "changed": LABEL[k], **best})
     allp = pd.DataFrame([v for (key, n), v in seen.items() if n == n_screen])
     allp["front"] = pareto(allp)
-    final = pd.DataFrame([ev({k: int(r[k]) for k in KEYS}, n_final) for _, r in allp[allp["front"]].iterrows()])
+    allp["front_co2"] = pareto(allp, "cost_p50", "months_p80", "co2_p50")   # 탄소까지 본 앞면 (정책 모드가 탄소로 고를 후보)
+    keep = allp["front"] | allp["front_co2"]
+    final = pd.DataFrame([ev({k: int(r[k]) for k in KEYS}, n_final) for _, r in allp[keep].iterrows()])
     if progress:
         progress(1.0)
-    ok = final[final["on_time"] >= target]
+    ok = final[(final["on_time"] >= target) & np.isfinite(final["cost_p50"])]   # 원가 미정 계획은 비용순 추천에서 뺀다
     if len(ok):          # 목표를 맞추는 계획 중 총비용이 가장 낮은 것
         rec = ok.sort_values("cost_p50").iloc[0].to_dict()
     else:                # 아무 계획도 못 맞추면 가장 빠른 계획 (그 P80이 이 장비 범위에서 가능한 기한)

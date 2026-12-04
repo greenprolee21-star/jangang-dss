@@ -3,6 +3,7 @@
 작은 합성 격자(20 × 20 칸, 10 m)에 구역을 만들어 빠르게 돌린다. 수치 자체가 아니라 관계를 시험한다.
 """
 import numpy as np
+import pytest
 
 from lib import efficiency as eff
 from lib import estimate as est
@@ -193,10 +194,15 @@ def test_failed_stabilization_switches_to_dig_and_haul_after_main_excavation():
     assert np.allclose(res["totals"]["switched_ton"], res["totals"]["ton_stab"])
     assert (np.nanmin(res["clean"][:, m == "B"], axis=1) > np.nanmax(res["exc_end"][:, m == "D"], axis=1)).all()
     assert np.isfinite(res["months"]).all()
-    # 원가 = 섞은 3번 + 반출 1번 + 세척
+    # 집행액 = 처음 섞기(재처리는 단가 미정이라 넣지 않고 무게만 센다) + 전환 반출 + 세척
     flag, *_ = _run({"Z1": "D", "Z2": "B"}, STAB_TARGET_RED=1e9, STAB_FAIL_TO_DISP=0, WASH_BATCH_SD=0)
-    assert np.allclose(res["direct"] - flag["direct"], res["totals"]["switched_ton"] * res["uc"]["DISP"])
-    assert np.allclose(res["curves"]["cost"][:, -1], res["direct"])
+    assert np.allclose(res["spent_cost"] - flag["spent_cost"], res["totals"]["switched_ton"] * res["uc"]["DISP"])
+    assert np.allclose(res["curves"]["cost"][:, -1], res["spent_cost"])
+    assert (res["status"] == "complete").all() and np.allclose(res["direct"], res["spent_cost"])
+    assert (res["remix_ton"] > 0).all() and any("재처리" in x for x in res["unpriced"])
+    # 전환하지 않으면 실패 블록이 남아 준공·완공원가가 정해지지 않는다 (검증 R02)
+    assert (flag["status"] == "unresolved_failure").all() and np.isnan(flag["months"]).all()
+    assert np.isnan(flag["direct"]).all() and (flag["cost_status"] == "undetermined").all()
 
 
 def test_phyto_years_match_static_rule_with_full_seasons():
@@ -250,7 +256,22 @@ def test_schedule_summary_marks_unfinished_runs_as_capped_delay():
     s = ps.schedule_summary(res, 12)
     assert s["unfinished"] == 1 / 3 and s["on_time"] == 1 / 3
     assert np.isinf(s["late_months"][2]) and abs(s["late_months"][1] - 100 / (365 / 12)) < 1e-9
-    assert s["months_p50"] == 15.0 and np.isnan(s["months_p90"])     # 90%가 끝나지 않아 P90은 계산하지 않음
+    assert s["months_p50"] == 20.0 and np.isnan(s["months_p90"])     # nearest-rank: 3회 중 2번째 = 20, P90 순위는 미완료
+
+
+def test_quantile_is_nearest_rank_over_all_runs_with_unfinished_last():
+    """공통 분위수 (검증 R04): 전체 N회 표본, 보간 없음, 미완료는 맨 뒤 → 그 순위면 '상한 초과'(inf)."""
+    mo = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9, np.nan])
+    assert (ps.pq(mo, .5), ps.pq(mo, .8), ps.pq(mo, .9)) == (5.0, 8.0, 9.0) and np.isinf(ps.pq(mo, .95))
+    for q in (.5, .8, .9):                                   # 유한한 분위수 t까지 끝난 비율 ≥ q (분모 = 전체 N)
+        assert (np.nan_to_num(mo, nan=np.inf) <= ps.pq(mo, q)).mean() >= q
+    assert np.isinf(ps.pq([1, 2, 3, np.nan, np.nan], .8)) and np.isinf(ps.pq([np.nan] * 4, .8))
+    assert ps.pq([7.0], .9) == 7.0 and ps.pq([2, 2, 2], .5) == 2.0
+    for bad in ((), ):
+        with pytest.raises(ValueError):
+            ps.pq(bad, .5)
+    with pytest.raises(ValueError):
+        ps.pq([1, 2], 0)
 
 
 def test_two_shift_wash_plant_doubles_only_washing_capacity():

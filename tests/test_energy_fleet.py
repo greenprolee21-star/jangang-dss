@@ -60,25 +60,24 @@ def test_idle_days_skip_days_the_weather_stopped_work():
 
 
 def test_time_costs_are_only_plan_differences_per_execution_standard_73():
-    """단가가 총사업비 단가라 반입·현장 관리비를 더하지 않는다. 차액 = 기한 대비 공기 차이 간접비(제73조①) + 유휴비(제73조⑤),
-    둘에 일반관리비(제76조)."""
+    """단가가 총사업비 단가라 반입·현장 관리비를 더하지 않는다. 차액 = 장비 유휴비(제73조⑤) × (1 + 일반관리비, 제76조).
+    공기 차이 간접비(제73조①)는 기준 공기 근거가 없어 미산정 → 계약 기한만 바꿔서는 원가가 변하지 않는다 (검증 R05·R06)."""
     res, _, o = _run({"Z1": "D", "Z2": "D"})
     p, f = ps.load_params(), fleet.load_params()
     a = fleet.time_costs(res, o, p, f)
     assert "mob" not in a and "site" not in a
-    months = np.where(np.isfinite(res["months"]), res["months"], res["curves"]["E"].shape[1] / (365.25 / 12))
-    want = (months - o["DEADLINE_MONTHS"]) * f["SITE_STAFF"] * f["SITE_WAGE_KRW_MONTH"] * (1 + o["GA_RATE"])
-    assert np.allclose(a["sched"], want)
-    assert np.allclose(a["extra"], a["sched"] + a["idle"]) and np.allclose(a["total"], res["cost"] + a["extra"])
-    later = fleet.time_costs(res, {**o, "DEADLINE_MONTHS": o["DEADLINE_MONTHS"] - 6}, p, f)   # 기한이 짧으면 연장분이 크다
-    assert np.allclose(later["sched"] - a["sched"], 6 * f["SITE_STAFF"] * f["SITE_WAGE_KRW_MONTH"] * (1 + o["GA_RATE"]))
+    assert np.allclose(a["sched"], 0.0) and "미산정" in a["sched_status"]
+    assert np.allclose(a["extra"], a["idle"]) and np.allclose(a["total"], res["cost"] + a["extra"])
+    for dl in (o["DEADLINE_MONTHS"] - 6, o["DEADLINE_MONTHS"] + 36):            # 기한만 바꾼다 (지체상금은 계약금액이 없어 0)
+        other = fleet.time_costs(res, {**o, "DEADLINE_MONTHS": dl}, p, f)
+        assert np.allclose(other["total"], a["total"]) and (other["total"] > 0).all()
     # 보유장비 유휴비 = (장비가격 × 시간당 장비손료계수) × (연간표준가동시간 ÷ 365) × 1/2 (하루)
     day = fleet.crew_idle_day(o, f)
     assert abs(day["exc"] - 115116e3 * 2085e-7 * 1250 / 365 / 2) < 1e-6       # 굴착기 0.7㎥ 약 41,100원
     assert abs(day["exc"] - 41099) < 1 and abs(fleet.idle_rate_owned(88973, 2279, 1250) - 34721) < 1   # 덤프 15 t
     assert day["wash"] == f["PLANT_IDLE_KRW_DAY"]                             # 임대장비 = 실제 임대료
     more = fleet.time_costs(res, {**o, "WASH_UNITS": 2}, p, f)               # 같은 결과를 두 기로 세면 유휴비만 는다
-    assert np.allclose(more["sched"], a["sched"]) and (more["idle"] >= a["idle"] - 1e-6).all()
+    assert (more["idle"] >= a["idle"] - 1e-6).all()
 
 
 def test_pareto_front_and_neighbors():

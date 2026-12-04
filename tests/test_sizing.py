@@ -125,14 +125,10 @@ def test_two_shifts_and_margin_move_plant_count_the_right_way():
     assert lo["months_raw"] <= lo["months"] + 1e-9
 
 
-def test_compare_adds_only_schedule_difference_and_uses_each_combos_fleet():
-    """③ 원가 = 정적 원가(총사업비 단가 × 물량, 일반관리비 없음) + 기한 대비 공기 차이 간접비 (반입·현장 관리비는 단가에 있음)."""
+def test_compare_uses_unit_cost_only_and_each_combos_fleet():
+    """③ 원가 = 정적 원가(총사업비 단가 × 물량, 일반관리비 없음). 기한 대비 공기 차이 간접비는 기준 공기 근거가 없어 넣지 않는다."""
     zs, mp, costs, general, o, p, w = _case(scale=300)
     f = fleet.load_params()
-    assert np.allclose(sizing.schedule_extra([o["DEADLINE_MONTHS"]], o, f), 0.0)           # 기한 그대로면 차액 0
-    more = sizing.schedule_extra([o["DEADLINE_MONTHS"] + 10.0], o, f)
-    assert np.allclose(more, 10 * f["SITE_STAFF"] * f["SITE_WAGE_KRW_MONTH"] * (1 + o["GA_RATE"]))
-    assert sizing.schedule_extra([o["DEADLINE_MONTHS"] - 5.0], o, f)[0] < 0                # 단축이면 음수 (제73조①)
     combo = {"Z1": "D", "Z2": "F", "Z3": "B"}
     rec = sizing.recommend(zs, combo, mp, o, p, w)
     df = sizing.compare(zs, mp, costs, general, o, p, n=50, weather=w)
@@ -143,6 +139,5 @@ def test_compare_adds_only_schedule_difference_and_uses_each_combos_fleet():
     oo = sizing.apply(rec, o, p)[0]
     sim = est.simulate(zs, combo, mp, costs, general, oo, n=50)
     assert np.allclose(sim["cost"], sim["direct"])                                          # 단가에 일반관리비를 곱하지 않는다
-    want = np.median(sim["cost"] + sizing.schedule_extra(sim["months"], oo, f)) / 1e8
-    assert np.isclose(row["원가 중앙값(억)"], want)
-    assert np.isclose(row["공기 차이 간접비(억)"], np.median(sizing.schedule_extra(sim["months"], oo, f)) / 1e8)
+    assert np.isclose(row["원가 중앙값(억)"], np.median(sim["cost"]) / 1e8)
+    assert "공기 차이 간접비(억)" not in df.columns

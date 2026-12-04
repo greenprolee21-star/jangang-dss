@@ -9,9 +9,9 @@ VARIO_PSILL,0.186385,log²,fitted,잔차 베리오그램 부분문턱
 VARIO_RANGE_M,1016.12,m,fitted,잔차 베리오그램 상관거리
 N_MEASURED,15472,개,data,타코마 측정 구획 수 (굴뚝 8 km 안)
 N_CENSORED,5485,개,data,굴착 구획 수: 하한 100 mg/kg로 사용
-CV_TACOMA_RMSE_MEAN,0.797703,log,validation,타코마 블록 검증: 평균값 하나로 예측
-CV_TACOMA_RMSE_TREND,0.772578,log,validation,타코마 블록 검증: 추세식
-CV_TACOMA_RMSE_RK,0.714962,log,validation,타코마 블록 검증: 추세+크리깅
+CV_TACOMA_RMSE_MEAN,0.759347,log,validation,타코마 블록 검증(훈련 블록만으로 적합): 평균값 하나로 예측
+CV_TACOMA_RMSE_TREND,0.750171,log,validation,타코마 블록 검증(훈련 블록만으로 적합): 추세식
+CV_TACOMA_RMSE_RK,0.704287,log,validation,타코마 블록 검증(훈련 블록만으로 적합): 추세+크리깅
 JH_N,110,개,data,장항 실측 시료 수 (논문 지점 14 + 양경 2014 구역 96)
 JH_LEVEL,11.0015,log mg/kg,fitted,장항 농도 수준 (숲 반영). 앱은 매번 다시 계산
 JH_GAMMA_FOREST,0.889687,log,fitted,숲비율 계수: 숲 100% 칸은 exp(γ)배

@@ -5,7 +5,7 @@
     반출: 반출 t ÷ 반출 1조 속도 × (상차 굴착기 0.7㎥ + 덤프 15 t n대) 연료   (n은 lib/fleet.py, 왕복 시간으로 계산)
     안정화: 섞은 t ÷ 혼합 속도(회차별) × 굴착기 1.0㎥ 연료
     되메움: 되메운 m³ ÷ (290 m³ ÷ 8시간) × (굴착기 0.6㎥ + 롤러 10 t + 핸드가이드 롤러 + 살수차 0.5대) 연료
-    안정화 실패 블록 굴착·반출 전환분은 굴착 + 반출 원단위로 전체 합계에만 더한다
+    안정화 실패 블록 굴착·반출 전환분은 실은 날에 굴착 + 반출 원단위로 더한다 (달별 합 = 전체 합)
 - 전력: 세척 t × 전력 원단위(kWh/t). 하루 전력을 운전 시각(1교대 08~17시, 2교대는 17~01시 추가)에 고르게 나눠
   한전 산업용(을) 고압A 선택Ⅱ 계절·시간대 단가(2026-04-16 시행)를 곱한다. 기본요금 = 계약전력 × 단가 × 세척 기간 개월
   (계약전력 = 전력 원단위 × 플랜트 전체 시간당 처리량, 평균 부하로 본 가정)
@@ -81,8 +81,10 @@ def account(res: dict, opts: dict, p: dict, e: dict | None = None, f: dict | Non
     diesel = exc * l_exc + haul * l_haul + (bfil * l_bf if bfil is not None else zero)
     if mix is not None:
         diesel = diesel + mix * (e["EXC10_FUEL_L_HR"] / res["stab_rate"][:, None])
-    sw = res["totals"].get("switched_ton", np.zeros(R))
-    diesel_total = diesel.sum(axis=1) + sw * (l_exc + l_haul)
+    sw = _daily(cur, "SW", T)                                                                # 안정화 실패 → 굴착·반출 전환 (실은 날)
+    if sw is not None:
+        diesel = diesel + sw * (l_exc + l_haul)
+    diesel_total = diesel.sum(axis=1)
     kwh = (wash if wash is not None else zero) * e["WASH_KWH_T"]
     shift_h = e["SHIFT1_HOURS"] + (e["SHIFT2_HOURS"] if shifts >= 2 else [])
     pr = price_per_kwh(shift_h, tariff)

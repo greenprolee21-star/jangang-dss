@@ -207,8 +207,8 @@ def text(rec: dict) -> str:
 
 
 def schedule_extra(months, opts: dict, f: dict | None = None) -> np.ndarray:
-    """정적 계산에 더할 계획 간 차액 (원, 일반관리비 포함) = 기한 대비 공기 차이 × 월 간접노무비 (lib/fleet.schedule_delta,
-    집행기준 제73조①·제76조). 기한보다 빠르면 음수. 장비 유휴비는 정적 계산에 대기일이 없어 넣지 않는다."""
+    """(쓰지 않음, 2026-12-04) 기한 대비 공기 차이 × 월 간접노무비. 기한을 기준 공기로 쓸 근거가 없어 원가에 더하지 않는다.
+    값의 식만 남겨 둔다 (lib/fleet.schedule_delta)."""
     f = fleet.load_params() if f is None else f
     return fleet.schedule_delta(months, opts, f) * (1 + opts["GA_RATE"])
 
@@ -224,21 +224,19 @@ def haul_cap_sensitivity(zones, combo: dict, mp, opts: dict, p: dict, weather=No
 
 def compare(zones, mp, costs, general, opts: dict, p: dict, n: int = 600, methods=("D", "F", "C", "B"),
             weather=None, loss_target: float = 0.10):
-    """③ 조합 비교: 조합마다 그 조합의 추천 장비 수로 정적 견적(lib/estimate.simulate)을 돌리고, 기한 대비 공기 차이의
-    간접비(제73조①, 일반관리비 포함)를 원가에 더한다. 단가에 든 반입·현장 관리비는 다시 더하지 않는다(cost.md F1·A5)."""
+    """③ 조합 비교: 조합마다 그 조합의 추천 장비 수로 정적 견적(lib/estimate.simulate)을 돌린다. 단가에 든 반입·현장
+    관리비는 다시 더하지 않는다(cost.md F1·A5). 기한 대비 공기 차이 간접비는 기준 공기 근거가 없어 넣지 않는다(미산정)."""
     f = fleet.load_params()
     rows = []
     for combo in est.all_combos(zones, methods):
         rec = recommend(zones, combo, mp, opts, p, weather)
         oo, _ = apply(rec, opts, p)
         sim = est.simulate(zones, combo, mp, costs, general, oo, n=n)
-        extra = schedule_extra(sim["months"], oo, f)
-        sim = {**sim, "cost": sim["cost"] + extra}
         s = est.summarize(sim, oo, loss_target)
         c = rec["counts"]
         rows.append({"조합": " / ".join(f"{k}:{v}" for k, v in combo.items()), **combo, **s,
                      "추천 플랜트": c["wash"], "추천 굴착": c["exc"], "추천 반출": c["haul"], "추천 되메움": c["backfill"],
-                     "추천 안정화": c["stab"], "공기 차이 간접비(억)": float(np.median(extra)) / 1e8,
+                     "추천 안정화": c["stab"],
                      "추천 장비로 정적 공기(개월)": rec["months"], "추천 장비로 기한 가능": rec["attainable"],
                      "가장 늦게 끝나는 공정": LABEL.get(rec["binding"], "")})
     return pd.DataFrame(rows)
