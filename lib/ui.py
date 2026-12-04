@@ -179,9 +179,16 @@ div[data-testid="stColumn"]:has(.st-key-nav_toggle) {position:relative; overflow
 .st-key-nav_toggle button:hover {border-color:var(--accent) !important; color:var(--accent) !important; transform:none !important;
   box-shadow:none !important;}
 /* 목록: ☰ 버튼 아래 오른쪽에 떠 있다 (흐름에서 빠져 화면 배치를 밀지 않는다) */
-.st-key-navpanel {position:absolute !important; right:0; top:48px; width:240px !important; min-width:240px !important;
-  max-width:240px !important; z-index:9999; background:var(--panel);
-  border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(17,24,39,.12); padding:8px; gap:4px !important;}
+.st-key-navpanel {position:absolute !important; right:0; top:46px; width:250px !important; min-width:250px !important;
+  max-width:250px !important; z-index:9999; background:var(--panel);
+  border:1px solid var(--line); border-radius:10px; box-shadow:0 12px 32px rgba(17,24,39,.14); padding:10px 8px; gap:4px !important;
+  opacity:0; visibility:hidden; transform:translateY(-6px); pointer-events:none;
+  transition:opacity .22s ease, transform .22s ease, visibility 0s linear .22s;}
+/* ☰ 위에 마우스를 올리거나(또는 눌러 초점이 가면) 목록이 부드럽게 펼쳐진다. 버튼과 목록 사이 틈은 ::before로 이어 둔다 */
+.st-key-navpanel::before {content:""; position:absolute; left:0; right:0; top:-12px; height:12px;}
+div[data-testid="stColumn"]:has(.st-key-nav_toggle):hover .st-key-navpanel,
+div[data-testid="stColumn"]:has(.st-key-nav_toggle):focus-within .st-key-navpanel {opacity:1; visibility:visible;
+  transform:none; pointer-events:auto; transition:opacity .22s ease, transform .22s ease, visibility 0s;}
 .st-key-navpanel > div, .st-key-navpanel div[data-testid="stElementContainer"], .st-key-navpanel .stButton,
 .st-key-navpanel div[data-testid="stMarkdown"] {width:100% !important; max-width:100% !important;}
 .st-key-navpanel button {justify-content:flex-start !important; height:36px !important; padding:0 12px !important;
