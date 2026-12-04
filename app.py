@@ -554,6 +554,9 @@ page_i = st.session_state["page_i"]
 page = PAGES[page_i]
 # 메뉴: 왼쪽에 지금 화면 이름, 오른쪽 ☰. 목록은 늘 그려 두고 CSS로 숨겼다가 ☰에 마우스를 올리면(또는 눌러 초점이 가면)
 # 부드럽게 펼친다 (lib/ui.py의 .st-key-navpanel). 열림 상태를 session_state에 두지 않아 '한 번만 열리는' 문제가 없다
+st.markdown('<div class="apptitle"><div class="at1">장항제련소 비소 오염토 정화 · 공정·원가 의사결정 대시보드</div>'
+            '<div class="at2">오염 지도에서 정화 대상을 정하고, 공법·장비·굴착 순서를 바꿔 가며 공기·원가·위험을 '
+            '하루 단위로 계산해 비교합니다</div></div>', unsafe_allow_html=True)
 _nl, _nr = st.columns([1, 0.09], vertical_alignment="center")
 _nl.markdown(f'<div class="navcur"><span class="nn">{page[0]}</span>{NAV[page_i]}</div>', unsafe_allow_html=True)
 with _nr:

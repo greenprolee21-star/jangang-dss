@@ -51,6 +51,10 @@ section[data-testid="stSidebar"] [data-testid="stNumberInput"] input {font-size:
 .dtab td {padding:8px 12px; border-bottom:1px solid #f1f3f5; color:var(--ink); vertical-align:top;}
 .dtab tbody tr:last-child td {border-bottom:none;}
 .dtab tbody tr:hover td {background:#f8fafc;}
+/* 맨 위 대시보드 제목 */
+.apptitle {padding:2px 0 12px; margin-bottom:10px; border-bottom:1px solid var(--line);}
+.apptitle .at1 {font-size:1.35rem; font-weight:800; color:var(--ink) !important; letter-spacing:-.02em;}
+.apptitle .at2 {font-size:.86rem; color:var(--sub) !important; margin-top:3px;}
 /* ① 적용 공정 박스 */
 .pgrid {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:4px 0 6px;}
 @media (max-width:1000px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr));}}
