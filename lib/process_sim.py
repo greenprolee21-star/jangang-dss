@@ -66,7 +66,13 @@ EPS = 1e-6
 MAX_SUB = 12                                    # 하루 안에서 블록 경계를 넘는 처리 단계 상한
 ORDERS = {"zone_asc": "구역 1 → 2 → 3 (낮은 농도부터), 구역 안은 굴뚝에서 가까운 순",
           "zone_desc": "구역 3 → 2 → 1 (높은 농도부터), 구역 안은 굴뚝에서 가까운 순",
-          "near": "구역 상관없이 굴뚝(세척 플랜트 자리 가정)에서 가까운 순"}
+          "near": "구역 상관없이 굴뚝(세척 플랜트 자리 가정)에서 가까운 순",
+          "conc_desc": "구역 상관없이 블록 평균 농도가 높은 순 (고농도 먼저)",
+          "upwind": "주풍 위쪽부터 아래쪽으로 50 m 띠를 지그재그로 (장항 ERA5 바람장미의 합성 방향, 판 흙의 먼지가 아직 안 판 땅으로 "
+                    "날리게)",
+          "upslope": "높은 곳부터 낮은 곳으로 (지형 고도, 파는 곳의 빗물이 아직 안 판 땅으로 흐르게)"}
+ORDER_SHORT = {"zone_asc": "낮은 농도 구역부터", "zone_desc": "높은 농도 구역부터", "near": "굴뚝 가까운 곳부터",
+               "conc_desc": "고농도 블록부터", "upwind": "바람 위쪽부터", "upslope": "높은 곳부터"}
 
 
 def load_table() -> pd.DataFrame:
@@ -94,6 +100,7 @@ class Units:
     fail: np.ndarray        # (U, len(EFF_GRID)) 세척률별 '조립분 중 기준 초과' 무게 비율 (세척 블록만, 세립분은 따로)
     skipped: list           # 계산하지 않은 (구역 id, 공법)
     need_kg_ha: np.ndarray | None = None   # (U,) 식물정화로 빼내야 할 비소 (kg/ha) = (블록 최고 농도 − 기준) × 흙 kg/m² ÷ 100
+    conc_mean: np.ndarray | None = None    # (U,) 블록 평균 농도 (mg/kg). 굴착 순서 비교의 노출 지표용
 
     @property
     def n(self) -> int:
@@ -101,8 +108,10 @@ class Units:
 
 
 def build_units(zones, combo: dict, lats, lons, standard: float, depth_m: float, bulk_density: float,
-                origin: tuple, order: str = "zone_asc", block_cells: int = 5) -> Units:
-    """구역(lib/site_conditions.Zone) → 굴착 순서로 정렬한 작업 블록. origin = (위도, 경도) 거리 기준점."""
+                origin: tuple, order: str = "zone_asc", block_cells: int = 5, elev: np.ndarray | None = None,
+                wind_to: tuple | None = None) -> Units:
+    """구역(lib/site_conditions.Zone) → 굴착 순서로 정렬한 작업 블록. origin = (위도, 경도) 거리 기준점.
+    elev = 격자 고도 (order='upslope'에 필요), wind_to = 바람이 불어 가는 합성 방향의 단위 벡터 (동, 북) (order='upwind')."""
     cell_ha = field.cell_area_ha(lats)
     rows, skipped = [], []
     for rank, z in enumerate(zones):
@@ -120,20 +129,41 @@ def build_units(zones, combo: dict, lats, lons, standard: float, depth_m: float,
             sel = srt[s:e]
             rows.append({"zone": z.zone_id, "rank": rank, "method": m, "ij": ij[sel], "conc": z.conc_mgkg[sel]})
     if not rows:
-        return Units(*(np.array([]) for _ in range(6)), [], np.zeros((0, len(EFF_GRID))), skipped, np.array([]))
+        return Units(*(np.array([]) for _ in range(6)), [], np.zeros((0, len(EFF_GRID))), skipped, np.array([]),
+                     np.array([]))
     lat0, lon0 = origin
     for r in rows:
         r["lat"] = float(lats[r["ij"][:, 0]].mean())
         r["lon"] = float(lons[r["ij"][:, 1]].mean())
-        dx = (r["lon"] - lon0) * 111320 * np.cos(np.radians(lat0))
-        dy = (r["lat"] - lat0) * 110574
-        r["dist"] = float(np.hypot(dx, dy))
+        r["dx"] = (r["lon"] - lon0) * 111320 * np.cos(np.radians(lat0))
+        r["dy"] = (r["lat"] - lat0) * 110574
+        r["dist"] = float(np.hypot(r["dx"], r["dy"]))
     if order == "zone_asc":
         rows.sort(key=lambda r: (r["rank"], r["dist"]))
     elif order == "zone_desc":
         rows.sort(key=lambda r: (-r["rank"], r["dist"]))
     elif order == "near":
         rows.sort(key=lambda r: r["dist"])
+    elif order == "conc_desc":
+        rows.sort(key=lambda r: (-float(r["conc"].mean()), r["dist"]))
+    elif order == "upwind":
+        if wind_to is None:
+            raise ValueError("order='upwind'에는 wind_to가 필요합니다")
+        ex, ny = wind_to
+        # 바람이 불어 가는 쪽 좌표가 작은 곳(위쪽)부터, 블록 폭(50 m) 띠마다 좌우를 번갈아 훑는다(지그재그)
+        strip_m = block_cells * float(np.median(np.diff(lats))) * 110574 if len(lats) > 1 else 50.0
+        s0 = min(r["dx"] * ex + r["dy"] * ny for r in rows)
+        for r in rows:
+            k = int((r["dx"] * ex + r["dy"] * ny - s0) // strip_m)
+            t = r["dx"] * ny - r["dy"] * ex
+            r["sweep"] = (k, t if k % 2 == 0 else -t)
+        rows.sort(key=lambda r: r["sweep"])
+    elif order == "upslope":
+        if elev is None:
+            raise ValueError("order='upslope'에는 elev가 필요합니다")
+        for r in rows:
+            r["z"] = float(elev[r["ij"][:, 0], r["ij"][:, 1]].mean())
+        rows.sort(key=lambda r: (-r["z"], r["dist"]))
     else:
         raise ValueError(order)
     t_cell = cell_ha * 1e4 * depth_m * bulk_density
@@ -149,7 +179,8 @@ def build_units(zones, combo: dict, lats, lons, standard: float, depth_m: float,
                  ton=np.array([len(r["ij"]) * t_cell for r in rows]),
                  area_ha=np.array([len(r["ij"]) * cell_ha for r in rows]),
                  lat=np.array([r["lat"] for r in rows]), lon=np.array([r["lon"] for r in rows]),
-                 cells=[r["ij"] for r in rows], fail=fail, skipped=skipped, need_kg_ha=need)
+                 cells=[r["ij"] for r in rows], fail=fail, skipped=skipped, need_kg_ha=need,
+                 conc_mean=np.array([float(r["conc"].mean()) for r in rows]))
 
 
 def calendar(n_days: int, start_month: int, days_per_week: int, holidays_on: bool):
