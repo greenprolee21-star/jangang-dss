@@ -53,12 +53,12 @@ _TEMPLATE = r"""<!doctype html><html><head><meta charset="utf-8">
 <script src="__DECK__"></script>
 <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
 <style>
- body{margin:0;font-family:Pretendard,sans-serif;background:#F2F4F6}
- #wrap{position:relative;height:__H__px;border-radius:20px;overflow:hidden;background:linear-gradient(#0f1420,#141822)}
+ body{margin:0;font-family:Pretendard,sans-serif;background:#ffffff}
+ #wrap{position:relative;height:__H__px;border-radius:10px;overflow:hidden;background:linear-gradient(#0f1420,#141822)}
  #bar{position:absolute;left:14px;right:14px;bottom:14px;z-index:3;background:rgba(20,24,34,.96);border-radius:16px;
       padding:10px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(0,0,0,.12)}
- #play{border:none;background:#3182F6;color:#fff;border-radius:12px;width:44px;height:36px;font-size:16px;cursor:pointer}
- #t{flex:1;accent-color:#3182F6}
+ #play{border:none;background:#3b82f6;color:#fff;border-radius:12px;width:44px;height:36px;font-size:16px;cursor:pointer}
+ #t{flex:1;accent-color:#3b82f6}
  #lab{min-width:150px;font-weight:800;color:#f1f5f9;font-size:15px}
  #lab small{display:block;font-weight:600;color:#64708a;font-size:11px}
  select{border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:4px 6px;font-family:inherit;color:#9aa5b8;background:#141822}

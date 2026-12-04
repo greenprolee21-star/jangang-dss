@@ -31,11 +31,11 @@ def html(organs: list, urine_jh: float, height: int = 460) -> str:
 _TEMPLATE = r"""<!doctype html><html><head><meta charset="utf-8">
 <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
 <style>
- :root{--bg:#FFFFFF;--line:rgba(0,23,51,.08);--ink:#191F28;--sub:#4E5968;--mute:#8B95A1;--acc:#3182F6}
- body{margin:0;font-family:Pretendard,sans-serif;background:#F2F4F6;color:var(--ink);overflow:hidden}
+ :root{--bg:#ffffff;--line:#e5e7eb;--ink:#333333;--sub:#4b5563;--mute:#6b7280;--acc:#3b82f6}
+ body{margin:0;font-family:Pretendard,sans-serif;background:#ffffff;color:var(--ink);overflow:hidden}
  .wrap{display:grid;grid-template-columns:1fr 290px;gap:12px;height:__H__px;padding:3px}
  .card{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px 16px;overflow:auto}
- #stage{padding:0;position:relative;overflow:hidden;background:radial-gradient(60% 70% at 50% 35%,#FFFFFF 0%,#E5E8EB 75%)}
+ #stage{padding:0;position:relative;overflow:hidden;background:radial-gradient(60% 70% at 50% 35%,#FFFFFF 0%,#f3f4f6 75%)}
  #cv{width:100%;height:100%;display:block;cursor:grab}
  #cv:active{cursor:grabbing}
  #load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px;pointer-events:none}
@@ -47,7 +47,7 @@ _TEMPLATE = r"""<!doctype html><html><head><meta charset="utf-8">
  .lg i{width:9px;height:9px;border-radius:3px;display:inline-block}
  .t{font-size:19px;font-weight:800;margin:0 0 6px}
  .tag{display:inline-block;padding:4px 10px;border-radius:9px;font-weight:700;font-size:12px;margin-bottom:10px;border:1px solid var(--line)}
- .r{padding:10px 12px;border-radius:12px;background:#F9FAFB;border:1px solid var(--line);margin-bottom:8px}
+ .r{padding:10px 12px;border-radius:12px;background:#f9fafb;border:1px solid var(--line);margin-bottom:8px}
  .r .k{font-size:11px;color:var(--mute);font-weight:700}
  .r .v{font-size:13.5px;margin-top:3px;line-height:1.55;color:var(--ink)}
  .r .v b{color:var(--acc)}
