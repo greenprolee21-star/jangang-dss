@@ -21,6 +21,36 @@ html, body, [class*="css"], .stMarkdown, .stText, button, input, select, textare
 section[data-testid="stSidebar"] {background:var(--sidebar); border-right:1px solid var(--line);}
 section[data-testid="stSidebar"] * {color:var(--sub);}
 section[data-testid="stSidebar"] h1, section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3 {color:var(--ink);}
+/* 사이드바: 묶음 제목 + 일정한 간격 + 짧은 라벨 (화면마다 그 화면이 쓰는 묶음만 보인다) */
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {padding:1.1rem 1.15rem 2rem;}
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {gap:.7rem;}
+.sb-title {font-size:1rem; font-weight:800; color:var(--ink) !important; letter-spacing:-.02em; margin:0 0 2px;}
+.sb-h {font-size:.72rem; font-weight:700; color:var(--accent-ink) !important; letter-spacing:.02em;
+  border-top:1px solid var(--line); padding-top:14px; margin:12px 0 4px; display:flex; justify-content:space-between;
+  align-items:baseline;}
+.sb-h span {font-size:.68rem; font-weight:500; color:var(--mute) !important; letter-spacing:0;}
+section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {font-size:.84rem !important; font-weight:600;
+  color:var(--ink) !important; line-height:1.35;}
+section[data-testid="stSidebar"] [role="radiogroup"] {gap:.15rem .9rem;}
+section[data-testid="stSidebar"] [role="radiogroup"] label p {font-size:.84rem !important; font-weight:400 !important;
+  color:var(--sub) !important;}
+section[data-testid="stSidebar"] [data-testid="stSliderTickBarMin"],
+section[data-testid="stSidebar"] [data-testid="stSliderTickBarMax"] {font-size:.68rem; color:var(--mute) !important;}
+section[data-testid="stSidebar"] [data-testid="stThumbValue"] {font-size:.74rem; font-weight:700;}
+section[data-testid="stSidebar"] .stToggle label p {font-size:.84rem !important; font-weight:500 !important;
+  color:var(--ink) !important;}
+section[data-testid="stSidebar"] .capi {font-size:.74rem; line-height:1.5; margin:0; padding:7px 9px;
+  background:var(--accent-soft); border-radius:6px; color:var(--accent-ink) !important;}
+section[data-testid="stSidebar"] .capi * {color:var(--accent-ink) !important;}
+section[data-testid="stSidebar"] [data-testid="stNumberInput"] input {font-size:.86rem; height:2.1rem;}
+/* 표 (app.table): 머리 회색 띠, 행 사이 옅은 선, 숫자 오른쪽 정렬 */
+.dtab {overflow-x:auto; border:1px solid var(--line); border-radius:8px; margin:2px 0 10px; background:var(--panel);}
+.dtab table {width:100%; border-collapse:collapse; font-size:.82rem; line-height:1.45;}
+.dtab th {background:var(--panel2); color:var(--sub) !important; font-weight:600; font-size:.75rem; text-align:left;
+  padding:8px 12px; border-bottom:1px solid var(--line); white-space:nowrap;}
+.dtab td {padding:8px 12px; border-bottom:1px solid #f1f3f5; color:var(--ink); vertical-align:top;}
+.dtab tbody tr:last-child td {border-bottom:none;}
+.dtab tbody tr:hover td {background:#f8fafc;}
 h1,h2,h3,h4,p,span,label,div {color:var(--ink);}
 /* 카드 */
 .card,.kpi,.mc,.zc,.verdict,.panel,.fac,.hero,.empty,.kvbox {background:var(--panel); border:1px solid var(--line);
