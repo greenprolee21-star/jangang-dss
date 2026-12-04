@@ -47,6 +47,8 @@ def cap(text: str, show: str = ""):
     """설명·근거 문구. 화면에는 쓰지 않고 'ⓘ 근거'에 마우스를 올리면 뜬다 (글을 줄여 한눈에 보이게).
     show = 꼭 화면에 보여야 하는 짧은 한 줄 (그 뒤에 ⓘ)."""
     import html as _h
+    if not show and globals().get("PG", 6) != 6:      # 상업용 화면: 계산 방법 설명(ⓘ 근거)은 ⑥ 근거 화면에만 둔다
+        return
     body = f'{_h.escape(show)} <span class="ii">ⓘ</span>' if show else '<span class="ii">ⓘ 근거</span>'
     st.markdown(f'<div class="capi" title="{_h.escape(text, quote=True)}">{body}</div>', unsafe_allow_html=True)
 
@@ -803,8 +805,8 @@ if page == PAGES[0]:
             kv("탄소 배출", f"{plan['co2_p50'] / 1e4:,.1f}만 톤",
                "전력(세척 플랜트) + 경유(굴착·운반·되메움) 탄소 중앙값. 배출계수는 근거 화면"),
         ]) + "</div>", unsafe_allow_html=True)
-    t1, t2, t3, t4, t5, t6 = st.tabs(["다른 방법과 비교", "실제 사업과 비교", "64가지 방법", "하루 단위로 다시 보기",
-                                      "장비 계획", "어떻게 계산했나요"])
+    t1, t2, t3, t4, t5 = st.tabs(["다른 방법과 비교", "실제 사업과 비교", "64가지 방법", "하루 단위로 다시 보기",
+                                  "장비 계획"])
     BOX = 210
     with t1:
         cards_html = []
@@ -856,29 +858,6 @@ if page == PAGES[0]:
                                      "탄소(t)": front["co2_p50"].round(0)})[
             ["wash", "shift", "exc", "haul", "backfill", "stab", "총비용(억)", "준공 P80(개월)", "기한 안 준공", "탄소(t)"]]
             .rename(columns=opt_mod.LABEL), hide_index=True, use_container_width=True, height=BOX - 40)
-    with t6:
-        a_, b_ = st.columns([1.6, 1])
-        with a_:
-            st.graphviz_chart("""
-digraph G { rankdir=LR; bgcolor="transparent"; nodesep=0.2; ranksep=0.3;
- node [shape=box, style="rounded,filled", fontname="Pretendard", fontsize=10, color="#d9d2e6", fillcolor="#ffffff", fontcolor="#3d3a4b"];
- edge [color="#a99fc0", arrowsize=0.6];
- D [label="🧪 세척"]; F [label="🚛 반출"]; B [label="🧱 안정화"]; C [label="🌿 고사리"];
- mode [label="모드\\n비용·기간·정책", fillcolor="#f1ecf7"];
- st1 [label="1단계\\n배정 전부", fillcolor="#e5f6f0"]; st2 [label="2단계\\n공정 시뮬레이션", fillcolor="#e5f6f0"];
- st3 [label="3단계\\n장비 계획", fillcolor="#e5f6f0"]; rec [label="추천", fillcolor="#a8e0d1"];
- D -> st1; F -> st1; B -> st1; C -> st1; mode -> st1; st1 -> st2 -> st3 -> rec; }""", use_container_width=True)
-        with b_:
-            rng = np.random.default_rng(7)
-            r_ph = eff.draws(mp.loc["PHYTO_RM", "low"], mp.loc["PHYTO_RM", "high"], 600, rng)
-            lag = []
-            for z in ACTIVE:
-                sub = z.conc_mgkg[:: max(1, len(z.conc_mgkg) // 1500)]
-                yrs = eff.phyto_years(sub, STD_AS, r_ph, D["SOIL_BD"], depth).max(axis=1)
-                lag.append({"구역": z.name.split(" · ")[0], "🌿 고사리만으로 기준까지 (년, 중앙값)": round(float(np.median(yrs)))})
-            table(pd.DataFrame(lag), hide_index=True, use_container_width=True)
-
-
 # ---------------- ② 공법별 기준 달성 ----------------
 elif page == "② 공법별 기준 달성":
     st.markdown(ui.heading("공법마다 기준을 맞출 확률은?",
@@ -1400,11 +1379,6 @@ elif page == "⑦ 공정 시뮬레이션":
                 ".card .k{font-size:.72rem;margin-bottom:2px}.card .s{font-size:.68rem;margin-top:2px}"
                 ".stTabs [data-baseweb='tab']{padding:6px 0;font-size:12.5px}.cap{-webkit-line-clamp:1}"
                 "div[data-testid='stExpander']{margin-bottom:3px}</style>", unsafe_allow_html=True)
-    TIP_PROC = ("근거를 찾은 값: 하루 8시간(근로기준법), 비 10 mm 중단(국토부 공사기간 가이드라인 예시), 되메움 290 m3/일·조와 "
-                "식재 인력 205인·일/ha(표준품셈), 식재 적기(표준시방서), 안정화 양생 7일(장항 토양 실험), 식생 정착 2년(하자담보기간), "
-                "세척 세립분·슬러지 10~20%(Boskalis), 장비 유휴비 식(집행기준 제73조⑤). 아직 출처 없는 가정: 야적장·반출 대기장·처리토 "
-                "적치장 용량, 세척토 검증 기간, 세척률 흔들림, 안정화 시험 기간·합격선·재처리 한도, 장비·인원 수, 세척 플랜트 임대료. "
-                "하루 반출 상한은 출처가 없어 계산에서 뺐다(병목 탭에 민감도).")
     st.markdown('<div class="sec-h">굴착부터 식생 정착까지 하루 단위로 따라가 본 결과예요 '
                 '<span title="굴착 → 야적 → 세척 → 되메움·반출, 제자리 안정화(혼합 → 양생 → 검증 → 재처리), '
                 '식물정화는 해 단위. 장항 30년 일강수(ERA5)와 야적장·반출 용량 한계를 넣어 반복 계산합니다." '
@@ -1741,18 +1715,6 @@ elif page == "⑦ 공정 시뮬레이션":
                                     "정적": round(float(np.median(static["cost"])) / 1e8),
                                     "동적": round(float(np.median(res["cost"])) / 1e8)}]),
                      hide_index=True, use_container_width=True)
-        with st.expander("두 계산이 다른 이유"):
-            st.markdown("""
-| 항목 | 정적 계산 (②~④ 화면) | 동적 계산 (이 화면) |
-| --- | --- | --- |
-| 시간 | 물량 ÷ 처리 속도 (한 달 = 평균 작업일) | 하루씩: 요일·공휴일·장항 일강수 30년 중 한 해씩 |
-| 장비 | 공법마다 장비가 따로 있어 동시에 진행 | 굴착 장비를 세척·반출 공법이 함께 씀, 안정화·식재 조는 따로 |
-| 중간 저장 | 없음 | 야적장·반출 대기장 용량이 차면 앞 공정이 멈춤 |
-| 세척률 | 회차마다 한 값 | 회차 평균 + 날마다 흔들림 |
-| 안정화 | 혼합 속도만, 기준 달성은 위해성평가 승인 여부 | 혼합 → 양생 → 검증 시험 → 재처리 → (한도 초과 시) 굴착·반출 전환 |
-| 식물정화 | 구역에서 가장 진한 칸 ÷ 연 제거량, 모든 블록 동시에 | 블록별 가장 진한 칸, 식재 조 능력·식재 기간·월동(해마다 다시 심기) |
-| 끝 | 처리 완료 | 되메움·정지 완료 (지도·곡선은 식재·식생 정착까지) |
-""")
         cap("정적 공기의 공법별 값은 ④ 화면과 같은 계산에 착수·준비 기간을 더한 값입니다. 세척 구역의 정적 공기는 세척만이고, "
             "세척 불합격토(세립분·슬러지 + 기준 초과 조립분) 반출은 반출 줄에 들어 있습니다. 동적 계산은 마지막 블록이 정화 완료"
             "(세척토는 검증 결과까지)된 때까지입니다.")
@@ -1875,7 +1837,6 @@ elif page == "⑦ 공정 시뮬레이션":
                     "유휴비 제73조⑤, 일반관리비 제76조) + 지체상금. 단가에 든 반입·현장 관리비는 다시 더하지 않아, 장비를 늘리는 비용은 "
                     "유휴비로만 나타난다. 세척 플랜트 임대료, 간접노무 인원·임금, 반출 거리는 근거가 약한 가정이라 추천 계획이 바뀔 수 있다. "
                     "추천 계획을 쓰려면 사이드바와 위 공정 계획의 장비 수를 바꾸고 '계산'을 누른다.")
-    cap(TIP_PROC + " 자세한 값은 근거 화면의 '공정 시뮬레이션 계수' 탭.", show="근거값·가정값 요약")
 
 # ---------------- ⑧ 금속 재순환 ----------------
 elif page == "⑧ 금속 재순환":
