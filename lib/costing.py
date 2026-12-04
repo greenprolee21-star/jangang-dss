@@ -20,6 +20,17 @@ def usd_to_krw_factor(general: pd.DataFrame, price_year: int | None) -> float:
 KEY = {"D": "WASH", "B": "STAB", "C": "PHYTO", "F": "DISP"}
 
 
+def wash_covers_reject(basis: str) -> bool:
+    """세척 단가에 '씻어도 기준을 못 맞춘 흙(세립분·슬러지 + 기준 초과 조립분)'의 처리비가 들어 있는가.
+
+    장항(JANGHANG): 들어 있다. 한국환경공단 2017은 굴착·세척 '정화단가' 235,660원/m³ × 위해성평가 구역 12만 8,263 m³
+    = 사업비 302억 2,600만 원으로 셈해, 정화단가 × 물량을 그 물량을 기준까지 정화하는 전체 사업비로 썼다(반출비를 따로
+    더하지 않음, SRC-KECO2017). 그래서 불합격토 반출비를 또 더하면 이중 계상이다.
+    FRTR: 들어 있다는 근거가 없다. RACER 세척 비용표(SRC-FRTR-WASHPDF)는 플랜트·첨가제·운전·설계비만 있고 잔류물 처분
+    항목이 없다 [미확인]. 그래서 불합격토는 반출 단가로 따로 센다."""
+    return basis == "JANGHANG"
+
+
 def select(costs: pd.DataFrame, basis: str) -> pd.DataFrame:
     """공법마다 한 줄: 고른 기준(FRTR 또는 JANGHANG)을 쓰고, 그 기준에 값이 없는 공법은 다른 기준 값으로 채운다."""
     rows = []

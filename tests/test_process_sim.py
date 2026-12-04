@@ -38,13 +38,13 @@ def _setup(**over):
     return mp.copy(), costs, general, o, p, ps.load_weather()
 
 
-def _run(combo, n=40, mp_over=None, **over):
+def _run(combo, n=40, mp_over=None, basis="JANGHANG", **over):
     mp, costs, general, o, p, w = _setup(**over)
     for k, (lo, hi) in (mp_over or {}).items():
         mp.loc[k, ["low", "high"]] = [lo, hi]
     zs = _zones()
     u = ps.build_units(zs, combo, LATS, LONS, STD, o["DEPTH_M"], o["SOIL_BD"], ORIGIN)
-    return ps.simulate(u, o, mp, costs, general, p, w, n_runs=n), zs, o
+    return ps.simulate(u, o, mp, costs, general, p, w, n_runs=n, basis=basis), zs, o
 
 
 def test_mass_balance_holds_every_day_and_capacities_are_respected():
@@ -60,6 +60,10 @@ def test_mass_balance_holds_every_day_and_capacities_are_respected():
     assert np.allclose(res["totals"]["hauled"] + res["totals"]["backfilled"], res["totals"]["ton"])
 
 
+WASH_FREE = dict(RAIN_STOP_MM=1e9, DAYS_PER_WEEK=7, HOLIDAYS_ON=0, WASH_BATCH_SD=0, STOCKPILE_CAP_M3=1e9, QUEUE_CAP_M3=1e9,
+                 EXC_RATE_T_HR=1e6, TREATED_PILE_CAP_M3=1e9, WASH_VERIFY_DAYS=0, DISP_RATE_T_HR=1e6)
+
+
 def test_reduces_to_static_rate_model_without_weather_or_limits():
     """비·휴일·용량 제한·배치 흔들림이 없으면 세척 공기 = 물량 ÷ 하루 처리량, 원가 = 정적 공식."""
     res, zs, o = _run({"Z1": "D", "Z2": "D"}, RAIN_STOP_MM=1e9, DAYS_PER_WEEK=7, HOLIDAYS_ON=0, WASH_BATCH_SD=0,
@@ -70,13 +74,25 @@ def test_reduces_to_static_rate_model_without_weather_or_limits():
     last_wash = np.argmax(res["curves"]["W"] >= t - 1e-6, axis=1)      # 불합격분 반출은 그다음 날
     assert np.array_equal(last_wash, days)
     assert (np.nanmax(res["clean"], axis=1) <= days + 1).all()
+    # 장항 정화단가는 기준까지 정화한 사업비 단가라 불합격토 반출비를 따로 더하지 않는다 (costing.wash_covers_reject)
+    expect = sum(z.volume_m3 for z in zs[:2]) * res["uc"]["WASH"]
+    assert np.allclose(res["direct"], expect, rtol=1e-6)
+    assert np.array_equal(res["cost"], res["direct"])                    # 총사업비 단가라 일반관리비를 다시 곱하지 않는다
+    assert res["totals"]["hauled"].min() > 0                             # 불합격토는 그래도 실제로 실어 낸다 (트럭·시간)
+
+
+def test_frtr_basis_charges_wash_rejects_at_haul_price():
+    """FRTR 세척 단가에는 잔류물 처분이 없어 불합격토(세립분 + 기준 초과 조립분)를 반출 단가로 더한다 (정적 공식과 같음)."""
+    res, zs, o = _run({"Z1": "D", "Z2": "D", "Z3": "F"}, basis="FRTR", **WASH_FREE)
     e = np.rint(res["e_site"] / ps.EFF_STEP) * ps.EFF_STEP               # 시뮬레이터가 쓰는 0.1 % 눈금
-    expect = np.zeros(res["runs"])
+    expect = zs[2].volume_m3 * o["SOIL_BD"] * res["uc"]["DISP"]          # 반출 공법 구역
     for z in zs[:2]:
         fail = eff.wash_reject_fraction(z.conc_mgkg, STD, e, res["w_fine"])     # 세립분 + 기준 초과 조립분
         expect += z.volume_m3 * res["uc"]["WASH"] + fail * z.volume_m3 * o["SOIL_BD"] * res["uc"]["DISP"]
     assert np.allclose(res["direct"], expect, rtol=1e-6)                 # 불합격 비율 표가 float32
-    assert np.array_equal(res["cost"], res["direct"])                    # 총사업비 단가라 일반관리비를 다시 곱하지 않는다
+    jh, _, _ = _run({"Z1": "D", "Z2": "D", "Z3": "F"}, **WASH_FREE)
+    assert np.allclose(jh["direct"], (zs[0].volume_m3 + zs[1].volume_m3) * jh["uc"]["WASH"]
+                       + zs[2].volume_m3 * o["SOIL_BD"] * jh["uc"]["DISP"], rtol=1e-6)   # 장항: 반출 공법 흙만 반출비
 
 
 def test_more_plants_finish_sooner_and_lower_rain_threshold_finishes_later():

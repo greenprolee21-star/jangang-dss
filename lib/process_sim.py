@@ -43,6 +43,8 @@
 식생 정착: 식재 후 VEG_ESTABLISH_MONTHS 개월이 지나면 '식생 정착'으로 본다(피복률을 직접 계산하지 않음).
 범위 밖: 오염물질의 지하수 이동은 넣지 않았다.
 원가: 처리한 날에 단가 × 물량을 쌓는다. 단가는 총사업비 단가라 일반관리비를 다시 곱하지 않는다(cost.md E9, cost = direct).
+  세척 불합격토(세립분·슬러지 + 기준 초과 조립분)의 반출비는 단가 기준이 FRTR일 때만 더한다. 장항 정화단가는 기준까지 정화한
+  사업비 단가라 이미 들어 있다(costing.wash_covers_reject). 반출 트럭·시간(물리적 흐름)은 두 경우 모두 그대로 센다.
 계수 출처·가정: data/v2/process_params.csv, docs/DATA_PROVENANCE.md 7.4절.
 """
 import bisect
@@ -423,7 +425,8 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     failD = units.fail[isX][isD]
     sd = p["WASH_BATCH_SD"]
 
-    E, W, stock, queue, Qin, H, back, vpile, cost = (np.zeros(R) for _ in range(9))
+    E, W, stock, queue, Qin, H, back, vpile, cost, qF = (np.zeros(R) for _ in range(10))   # qF = 반출 대기 중 반출 공법 흙
+    charge_reject = not costing.wash_covers_reject(basis)    # 장항 정화단가에는 세척 불합격토 처리비가 들어 있다
     v_in = np.zeros((n_days + v_lag + 1, R))                  # 날마다 검증 결과가 나오는 처리토 (t)
     cnt = {k: np.zeros(R, int) for k in ("work", "rain", "exc_full", "plant_starved", "plant_blocked", "pile_full")}
     rec = {k: [] for k in ("E", "W", "Qin", "H", "back", "stock", "queue", "vpile", "cost")}
@@ -432,9 +435,11 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
             ok, wok = dry[:, d], wash_ok[:, d]
             # 1) 반출
             h = np.where(ok, np.minimum(queue, haul_day), 0.0)
+            hF = np.where(queue > EPS, h * qF / np.maximum(queue, EPS), 0.0)      # 실은 흙 중 반출 공법 흙 (섞여 있다고 봄)
             queue -= h
+            qF = np.maximum(qF - hF, 0.0)
             H += h
-            cost += h * uc["DISP"]
+            cost += (h if charge_reject else hF) * uc["DISP"]
             # 2) 세척 (야적장 흙을 먼저 쌓인 것부터)
             if UD:
                 cap = np.where(wok, wash_day, 0.0)
@@ -480,6 +485,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
                 stock += np.where(dU, amt, 0.0)
                 toq = np.where(dU, 0.0, amt)
                 queue += toq
+                qF += toq
                 Qin += toq
                 E = _snap(E + amt, cum, u)
                 cap -= amt

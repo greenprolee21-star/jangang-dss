@@ -93,7 +93,9 @@ def simulate(zones, combo: dict, mp, costs, general, opts: dict, n: int = 2000, 
         v, t = z.volume_m3, z.volume_m3 * bd
         if m == "D":
             fail = eff.wash_reject_fraction(z.conc_mgkg, std, e_wash, w_fine)    # 세립분 + 기준 초과 조립분
-            c = v * uc["WASH"] + fail * t * uc["DISP"]
+            c = v * uc["WASH"]                       # 불합격토 처리비: 장항 정화단가에는 들어 있다 (costing.wash_covers_reject)
+            if not costing.wash_covers_reject(opts.get("COST_BASIS", "JANGHANG")):
+                c = c + fail * t * uc["DISP"]
             g["D"] += schedule.months_by_rate(t, wash_rate, opts["HOURS_PER_DAY"] * opts.get("WASH_SHIFTS", 1),
                                               opts["DAYS_PER_MONTH"], opts["WASH_UNITS"])
             g["F"] += schedule.months_by_rate(fail * t, opts["DISP_RATE_T_HR"], opts["HOURS_PER_DAY"],
