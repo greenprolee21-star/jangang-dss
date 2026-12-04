@@ -48,12 +48,25 @@ def basemaps() -> dict:
     return out
 
 
+def credit_text(basemap_credit: str) -> str:
+    """지도 출처 전체 (글자만). ⑥ 근거 화면과 ⓘ 툴팁에 쓴다."""
+    import re
+    return re.sub(r"<[^>]+>", "", f"{basemap_credit} · {TERRAIN_CREDIT} · 참고 지물 {OSM_CREDIT}")
+
+
+def credit_chip(basemap_credit: str) -> str:
+    """지도 구석의 작은 '© 지도 출처 ⓘ' 표시. 전체 출처는 마우스를 올리면 뜬다 (OSM·Esri 표기 의무는 지도 위에서 지킨다)."""
+    import html as _h
+    return (f'<span title="{_h.escape(credit_text(basemap_credit), quote=True)}" style="cursor:help">'
+            '© 지도 출처 ⓘ</span>')
+
+
 def credit_html(basemap_credit: str) -> str:
-    """지도 하단 안쪽에 겹쳐 띄우는 출처 표기."""
-    return (f'<div style="position:relative;margin-top:-72px;margin-bottom:46px;z-index:5;text-align:right;'
-            f'pointer-events:auto"><span style="background:rgba(0,0,0,.62);color:#eee;font-size:10px;'
-            f'padding:2px 6px;border-radius:3px;line-height:1.4;display:inline-block;max-width:96%">'
-            f'{basemap_credit} · {TERRAIN_CREDIT} · 참고 지물 {OSM_CREDIT}</span></div>')
+    """지도 오른쪽 아래 안쪽에 겹쳐 띄우는 작은 출처 표시."""
+    return ('<div style="position:relative;margin-top:-34px;margin-bottom:12px;z-index:5;text-align:right;'
+            'padding-right:8px;pointer-events:auto"><span style="background:rgba(0,0,0,.45);color:#f3f4f6;font-size:10px;'
+            f'padding:2px 7px;border-radius:10px;line-height:1.4;display:inline-block">{credit_chip(basemap_credit)}'
+            '</span></div>')
 
 
 def load_site():
