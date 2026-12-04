@@ -179,8 +179,8 @@ div[data-testid="stColumn"]:has(.st-key-nav_toggle) {position:relative; overflow
 .st-key-nav_toggle button:hover {border-color:var(--accent) !important; color:var(--accent) !important; transform:none !important;
   box-shadow:none !important;}
 /* 목록: ☰ 버튼 아래 오른쪽에 떠 있다 (흐름에서 빠져 화면 배치를 밀지 않는다) */
-.st-key-navpanel {position:absolute !important; right:0; top:46px; width:250px !important; min-width:250px !important;
-  max-width:250px !important; z-index:9999; background:var(--panel);
+.st-key-navpanel {position:absolute !important; right:0; top:46px; width:280px !important; min-width:280px !important;
+  max-width:280px !important; z-index:9999; background:var(--panel);
   border:1px solid var(--line); border-radius:10px; box-shadow:0 12px 32px rgba(17,24,39,.14); padding:10px 8px; gap:4px !important;
   opacity:0; visibility:hidden; transform:translateY(-6px); pointer-events:none;
   transition:opacity .22s ease, transform .22s ease, visibility 0s linear .22s;}

@@ -557,7 +557,7 @@ page = PAGES[page_i]
 _nl, _nr = st.columns([1, 0.09], vertical_alignment="center")
 _nl.markdown(f'<div class="navcur"><span class="nn">{page[0]}</span>{NAV[page_i]}</div>', unsafe_allow_html=True)
 with _nr:
-    st.button("", key="nav_toggle", icon=":material/menu:", use_container_width=True, help="화면 목록")
+    st.button("", key="nav_toggle", icon=":material/menu:", use_container_width=True)
     with st.container(key="navpanel"):
         for _i, _name in enumerate(NAV):
             st.button(f"{PAGES[_i][0]}  {_name}", key=f"nav_{_i}", icon=NAV_ICON[_i], on_click=go_page, args=(_i,),
