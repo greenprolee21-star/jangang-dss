@@ -256,19 +256,21 @@ DREF = est.depth_references().set_index("ref_id")           # 장항 오염면�
 JH_ALT_M3 = float(cost_refs().set_index("ref_id").loc["JANGHANG_ALT_2017", "soil_m3"])   # 송림숲 대안공법 물량
 ST_T = 0.90718474                                           # short ton → t (FRTR 세척 속도 단위)
 N_PAGES = 11                                                # 아래 PAGES와 같은 수 (사이드바가 화면 번호를 먼저 알아야 해서 여기서 정한다)
-try:      # ?page=3 처럼 주소로 화면을 바로 열 수 있다 (발표·공유용). ?page=0 = ⓪ 최적 공정 찾기 (기본)
+try:      # ?page=3 처럼 주소로 화면을 바로 열 수 있다 (발표·공유용). ?page=0 = ① 발주 조건·최적 공정 (기본)
     _start = min(max(int(st.query_params.get("page", 0)), 0), N_PAGES - 1)
 except ValueError:
     _start = 0
 if "page_i" not in st.session_state:          # 처음 열 때만 주소의 ?page=를 따른다
     st.session_state["page_i"] = _start
+if st.session_state["page_i"] == 1:          # 옛 ① 발주 조건 주소(?page=1)는 합친 0번 화면으로
+    st.session_state["page_i"] = 0
 PG = st.session_state["page_i"]
 # 사이드바 묶음마다 그 값을 쓰는 화면 (화면 번호). 발주 조건은 모든 화면이 쓴다
-SB_SHIFT = {0, 3, 4, 7, 10}          # 세척 2교대: ⓪·③은 조합마다 장비를 스스로 정하지만 교대 방식은 이 값을 따른다
+SB_SHIFT = {0, 3, 4, 7, 10}          # 세척 2교대: ①·③은 조합마다 장비를 스스로 정하지만 교대 방식은 이 값을 따른다
 SB_FLEET = {4, 7, 10}                # 장비 수: 고른 조합 하나를 계산하는 ④·⑦·⑩
 SB_RUNS = {2, 4}                     # 반복 횟수: ②·④의 정적 반복 계산
 SB_BID = {4}                         # 허용 손실 확률: ④ 입찰가
-SB_MAP = {1, 5, 7, 10}               # 배경 영상: 지도가 있는 화면
+SB_MAP = {0, 5, 7, 10}               # 배경 영상: 지도가 있는 화면
 
 
 def keep(key: str, default, rec: bool = False):
@@ -432,7 +434,7 @@ DC_VER = Path(dc.__file__).stat().st_mtime
 @st.cache_data(show_spinner="모든 공법 배정과 장비 규모를 계산하는 중…", max_entries=16)
 def decision_table(opts_items: tuple, depth_m: float, src: str, methods: tuple, max_units: int, fastest: bool, n: int,
                    code_ver: float = 0.0):
-    """⓪ 화면: 구역 × 공법 배정을 모두 계산하고(완전 탐색), 배정마다 기한을 맞추는 장비 수를 정한다 (lib/decision.py).
+    """① 화면(최적 공정): 구역 × 공법 배정을 모두 계산하고(완전 탐색), 배정마다 기한을 맞추는 장비 수를 정한다 (lib/decision.py).
     code_ver = lib/decision.py 수정 시각. 계산 코드가 바뀌면 예전 캐시(열이 다른 표)를 쓰지 않게 한다."""
     zs = zones_for(src, depth_m, int(dict(opts_items).get("EXCL_COVER", 0)))   # 사이드바 '시가지·수면 빼기'를 따른다
     return dc.evaluate_all(zs, mp, costs, general, dict(opts_items), methods=methods, n=n, max_units=max_units,
@@ -441,7 +443,7 @@ def decision_table(opts_items: tuple, depth_m: float, src: str, methods: tuple, 
 
 @st.cache_data(show_spinner="하루 단위 공정을 계산하는 중…", max_entries=32)
 def dyn_summary(combo_items: tuple, opts_items: tuple, src: str, depth_m: float, n: int, p_over: tuple = ()):
-    """⓪·③·④ 화면용 동적 계산: ⑦과 같은 시뮬레이터를 공정 계수 기본값(process_params.csv, p_over로 굴착·되메움 조 수 등을
+    """①·③·④ 화면용 동적 계산: ⑦과 같은 시뮬레이터를 공정 계수 기본값(process_params.csv, p_over로 굴착·되메움 조 수 등을
     덮어씀)으로 돌려 준공·원가 분포만 남긴다. fleet_p50 = 계획 간 차액(기한 대비 공기 차이 간접비 + 장비 유휴비, 일반관리비 포함)
     중앙값(lib/fleet.py, ③ 비교용)."""
     o = dict(opts_items)
@@ -526,10 +528,10 @@ def source_titles() -> dict:
     return {r.source_id: f"{r.publisher} ({r.published_on}). {r.title}" for r in s.itertuples()}
 
 
-PAGES = ["⓪ 최적 공정 찾기", "① 발주 조건", "② 공법별 기준 달성", "③ 조합 비교", "④ 원가·공기·입찰가", "⑤ 공사 중 유출수", "⑥ 근거·가정",
+PAGES = ["① 발주 조건·최적 공정", "(① 발주 조건: 0번 화면으로 합침)", "② 공법별 기준 달성", "③ 조합 비교", "④ 원가·공기·입찰가", "⑤ 공사 중 유출수", "⑥ 근거·가정",
          "⑦ 공정 시뮬레이션", "⑧ 금속 재순환", "⑨ 건강 영향", "⑩ 공정 계획"]
 assert len(PAGES) == N_PAGES       # 화면 번호는 사이드바 위에서 먼저 정했다 (PG)
-NAV =["최적 공정", "발주 조건", "공법 효과", "조합 비교", "원가·입찰", "유출수", "근거", "공정 시뮬", "재순환", "건강",
+NAV = ["발주 조건·최적 공정", "", "공법 효과", "조합 비교", "원가·입찰", "유출수", "근거", "공정 시뮬", "재순환", "건강",
        "공정 계획"]
 NAV_ICON = [":material/target:", ":material/assignment:", ":material/science:", ":material/account_tree:",
             ":material/payments:", ":material/water_drop:", ":material/verified_user:", ":material/calendar_month:",
@@ -561,9 +563,11 @@ with _nr:
         with st.container(key="navpanel"):          # CSS(.st-key-navpanel)로 버튼 아래에 떠 있는 목록
             st.markdown('<div class="navhead">화면</div>', unsafe_allow_html=True)
             for _i, _name in enumerate(NAV):
+                if not _name:                    # 1번(옛 ① 발주 조건)은 0번 화면에 합쳤다
+                    continue
                 st.button(f"{PAGES[_i][0]}  {_name}", key=f"nav_{_i}", icon=NAV_ICON[_i], on_click=go_page, args=(_i,),
                           type="primary" if _i == page_i else "secondary", use_container_width=True)
-# ---------------- 머리 (⓪ 한 화면 대시보드에서는 숨김) ----------------
+# ---------------- 머리 (① 한 화면 대시보드에서는 숨김) ----------------
 if page not in (PAGES[0], PAGES[8], PAGES[9]):
     # 한 화면에 들어가게, 큰 배너 대신 한 줄짜리 머리 띠를 쓴다
     st.markdown(
@@ -582,8 +586,8 @@ if page not in (PAGES[0], PAGES[8], PAGES[9]):
         f'<span class="s3">{MAP_NOTE} · 깊이 {depth:.2f} m</span></div>', unsafe_allow_html=True)
 base_layers = [maps.terrain(texture, 0), raster.dim(lats, lons)]
 
-# ---------------- ⓪ 최적 공정 찾기 ----------------
-if page == "⓪ 최적 공정 찾기":
+# ---------------- ① 발주 조건·최적 공정 (지도·오염 지표 → 적용 공정 → 최적 공정) ----------------
+if page == PAGES[0]:
     import html as _html
     from lib import actuals as act_mod
     from verify import registry as vreg
@@ -595,6 +599,167 @@ if page == "⓪ 최적 공정 찾기":
     def info(text: str) -> str:
         return f'<i class="i"{tip(text)}>i</i>'
 
+    st.markdown(ui.heading("발주 조건 · 정화 대상",
+                            "장항에는 실제 발주 문서가 없어, 비소 농도 지도에서 기준 초과 칸을 농도 단계별 세 구역으로 나눠 "
+                            "시연용 발주 조건을 만들었습니다. 지도는 사이드바에서 고릅니다. 실제 사업에서는 이 표를 발주 문서의 "
+                            "구역별 물량·농도로 바꿉니다."), unsafe_allow_html=True)
+    classes = np.zeros(conc.shape, int)
+    for k, z in enumerate(zones, start=1):
+        classes[z.mask] = k
+    left, right = st.columns([3.2, 1.6])
+    with left:
+        if IS_MOCK_MAP:
+            pts, pt_color, pt_name = samples.assign(label="가상 시료"), [248, 250, 252], "가상 시료 지점"
+        else:
+            pts, pt_color, pt_name = measured_points(), [56, 189, 248], "실측 지점 (위치 근사)"
+        layers = list(base_layers) + [raster.bitmap(raster.class_image_url(classes, ZONE_RGB), lats, lons, "zones"),
+                                      pdk.Layer("ScatterplotLayer", id="samples", data=pts, pickable=not IS_MOCK_MAP,
+                                                get_position=["lon", "lat"], get_radius=9 if not IS_MOCK_MAP else 7,
+                                                radius_min_pixels=3 if IS_MOCK_MAP else 5,
+                                                get_fill_color=pt_color + [235], get_line_color=[2, 6, 23],
+                                                stroked=True, line_width_min_pixels=1)] + maps.landmarks()
+        fac_legend = []
+        if conc_src == "sources":
+            layers.append(pdk.Layer("PolygonLayer", id="facilities", data=facility_polygons(), get_polygon="polygon",
+                                    filled=True, get_fill_color="fill", get_line_color=[251, 191, 36],
+                                    line_width_min_pixels=2, stroked=True, pickable=True))
+            fac_legend = [("배출원 후보 (항공사진 판독, ±50 m 이상)", [251, 191, 36])]
+        st.pydeck_chart(maps.deck(layers, maps.VIEW_2D), height=560)
+        st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
+        st.markdown(maps.legend_html([(z.name, list(ZONE_RGB[k])) for k, z in enumerate(zones, start=1)]
+                                     + [(pt_name, pt_color)] + fac_legend), unsafe_allow_html=True)
+    with right:
+        _a = sum(z.area_ha for z in zones)
+        _mean = sum(z.mean_conc * z.area_ha for z in zones) / max(_a, 1e-9)
+        _max = max((float(z.conc_mgkg.max()) for z in zones if len(z.conc_mgkg)), default=float("nan"))
+        st.markdown('<div class="sec-h">오염 지표</div>' + ui.cards([
+            ("기준 초과 면적", f"{total_a:,.0f}", "ha", f"우려기준 {STD_AS:g} mg/kg (1지역)"),
+            ("정화할 흙", f"{total_v / 1e4:,.1f}", "만 m³", f"깊이 {depth:.2f} m · 약 {total_v * D['SOIL_BD'] / 1e4:,.0f}만 톤"),
+            ("평균 농도", f"{_mean:,.0f}", "mg/kg", f"기준의 {_mean / STD_AS:.1f}배 (면적 가중)"),
+            ("가장 진한 곳", f"{_max:,.0f}", "mg/kg", f"기준의 {_max / STD_AS:.1f}배"),
+        ], cols=2), unsafe_allow_html=True)
+        zrow = "".join(
+            f'<div class="row"><div class="ic" style="background:rgba{ZONE_RGB[k] + (0.22,)}">'
+            f'<span style="color:rgb{ZONE_RGB[k]};font-size:20px">●</span></div>'
+            f'<div class="tx"><div class="tt">{z.name.split(" · ")[0]} <span class="zt">{z.name.split(" · ")[1]}</span></div>'
+            f'<div class="ds">{z.area_ha:,.0f} ha · {z.volume_m3 / 1e4:,.1f}만 m³ · 평균 {z.mean_conc:,.0f} · '
+            f'상위 10% {z.p90_conc:,.0f} mg/kg</div></div></div>'
+            for k, z in enumerate(zones, start=1))
+        st.markdown(f'<div class="sec-h" style="margin-top:6px">구역 (농도 단계)</div><div class="rows">{zrow}</div>',
+                    unsafe_allow_html=True)
+        cov_txt = ", ".join(f"{k} {v:.1f} ha" for k, v in COVER_OUT.items())
+        cov_note = (("시가지·수면 칸을 물량에서 뺐다" if excl_cover else "물량에 시가지·수면 칸이 들어 있다")
+                    + f" (기준 초과 칸 중 {cov_txt}, ESA WorldCover 2021 위성 토지피복). 왼쪽 사이드바에서 바꿀 수 있다. ")
+        if IS_MOCK_MAP:
+            cap(cov_note + "농도: 가상 시료 80점(굴뚝 거리·북서풍 침적 가정으로 생성, 반경 1.5 km 비소 평균 42.7·최대 169.8 mg/kg인 "
+                "실제 표토 조사에 보정)을 로그 정규 크리깅으로 이은 예측 중앙값. 지형 DEM(AWS Terrain Tiles)으로 바다를 뺐다. "
+                "구역 경계는 농도 단계로 나눈 것이며 실제 관리 경계가 아니다.")
+        else:
+            pp = plume.load_params()
+            forest_txt = (f"숲 비율(위성 토지피복 © ESA WorldCover project 2021 / Copernicus Sentinel data, CC BY 4.0. "
+                          f"숲 100%면 ×{np.exp(pp['JH_GAMMA_FOREST']):.1f})을 더해 "
+                          if conc_src == "forest" else "숲 효과 없이 ")
+            src_note = ""
+            if conc_src == "sources":
+                sp_ = src_mod.load_params()
+                src_note = (f"농도: 배출원 여러 곳(굴뚝, 공장 핵심부, 원광 하역·야적장)의 기여를 더한 모형. 굴뚝은 타코마에서 배운 "
+                    f"거리 감소, 낮은 시설은 거리 척도 {sp_['GROUND_L_M']:.0f} m·감소 지수 {sp_['GROUND_B']:.0f}(후보 15개 중 "
+                    "교차검증으로 고름)를 쓰고, 배경·배출원별 세기·숲 계수를 장항 실측 110점에 맞춘 예측 중앙값. 시설 위치는 "
+                    "국토지리정보원 국토정보맵 항공사진(1954·1984·1989·2025)에서 굴뚝 기준 방위·거리로 판독한 추정이다. "
+                    "아래 '배출원 모형 비교'를 함께 볼 것. 그 아래 설명은 기본 지도(굴뚝 하나) 기준이다. ")
+            cap(cov_note + src_note + f"농도: 타코마 ASARCO 구리제련소 실측 {pp['N_MEASURED']:,.0f}개 구획(+굴착 {pp['N_CENSORED']:,.0f}개는 "
+                f"하한)으로 맞춘 감소식 — 굴뚝 거리가 2배면 농도 ×{2 ** pp['DECAY_B']:.2f}, 바람이 잦은 쪽이 조금 높음 — 에 "
+                f"장항 바람(ERA5)을 넣고, {forest_txt}장항 실측 {pp['JH_N']:.0f}점(우상덕 외 2010 8점, 안진성 외 2017 6점, "
+                "양경 외 2014 매입구역 6개 구역 96점)으로 농도 수준을 맞춘 예측 중앙값. 실측 지도가 아니다. "
+                "지형 DEM으로 바다를 뺐고, 구역 경계는 농도 단계로 나눈 것이다.")
+    if not IS_MOCK_MAP:                          # 지도 근거는 지도·지표 아래 전체 폭으로
+            with st.expander("장항 실측과 검증 결과"):
+                mp_ = measured_points()
+                table(mp_[["point_id", "land_use", "depth_cm", "as_mgkg", "source_id", "lat", "lon"]]
+                             .assign(source_id=lambda d: d["source_id"].map(SRC_NAME), as_mgkg=lambda d: d["as_mgkg"].round(1))
+                             .rename(columns={"point_id": "지점·구역", "land_use": "토지", "depth_cm": "깊이(cm)",
+                                              "as_mgkg": "비소(mg/kg, 구역은 평균)", "source_id": "출처",
+                                              "lat": "위도(근사)", "lon": "경도(근사)"}),
+                             hide_index=True, use_container_width=True)
+                table(pd.DataFrame([
+                    {"모형": "수준 + 거리·바람 (숲 미반영)", "전체": pp["CV_JH_RMSE_TREND"], "논문 지점 14점": pp["CV_JH_RMSE_POINTS_TREND"]},
+                    {"모형": "+ 숲 비율 (기본 지도)", "전체": pp["CV_JH_RMSE_FOREST"], "논문 지점 14점": pp["CV_JH_RMSE_POINTS_FOREST"]},
+                    {"모형": "+ 숲 비율 + 잔차 크리깅 (지도에 안 씀)", "전체": pp["CV_JH_RMSE_FOREST_RK"], "논문 지점 14점": None},
+                ]).round(3), hide_index=True, use_container_width=True)
+                cap(f"표: 묶음 교차검증 RMSE(log). 논문 지점 하나 또는 양경 2014 구역 하나(16점 통째로)씩 빼고 나머지 "
+                    f"{pp['CV_JH_GROUPS']:.0f}-1개 묶음으로 맞춘 뒤 뺀 것을 예측했다. RMSE 0.57이면 대략 1.8배 안팎의 오차. "
+                    "숲을 넣으면 오차가 줄고, 실측 잔차를 크리깅으로 번지게 하면 오히려 커져 지도에는 넣지 않았다. "
+                    "양경 2014 시료는 구역 안 개별 위치를 몰라 구역 중심에 두었다(값은 Fig.3 막대에서 읽음). "
+                    "위치는 논문 지점도를 기준점 4~5개(굴뚝·언덕 정상·해안선·도로 교차)로 맞춰 읽은 근사값(수십 m~100 m 오차).")
+            with st.expander("배출원 모형 비교: 굴뚝 하나 vs 공장 시설별 배출원"):
+                cmp_ = src_mod.load_compare()
+                show = cmp_.assign(bg_mode=lambda d: d["bg_mode"].map({"fit": "맞춤", "fixed_5": "5 고정(민감도)",
+                                                                      "fixed_10": "10 고정(민감도)"}).fillna("—"))
+                table(show.rename(columns={"label": "모형", "bg_mode": "배경", "cv_rmse_log": "교차검증 RMSE(log)",
+                                                  "bg_mgkg": "배경(mg/kg)", "area_gt25_ha": "기준 초과 면적(ha)",
+                                                  "q_by_group": "배출원별 세기(맞춤값)", "ground_L_m": "시설 거리 척도(m)",
+                                                  "ground_b": "시설 감소 지수"})[
+                                 ["모형", "배경", "교차검증 RMSE(log)", "기준 초과 면적(ha)", "배경(mg/kg)",
+                                  "배출원별 세기(맞춤값)", "시설 거리 척도(m)", "시설 감소 지수"]],
+                             hide_index=True, use_container_width=True)
+                cap("모든 모형의 교차검증 오차가 0.51~0.55로 비슷하고, 기준 초과 면적도 370~390 ha로 지금 지도(356 ha)와 "
+                    "크게 다르지 않다. 공장 가까이 몰리는 좁은 모양(거리 척도 50~200 m)은 오차가 커서 고르지 않았고, 시설에도 "
+                    "넓게 퍼지는 모양(800 m)이 골라졌다. 굴뚝과 원광 야적장은 둘 다 굴뚝 동쪽 700 m 안에 있어 실측으로는 "
+                    "구분되지 않는다(배경 값에 따라 세기가 한쪽으로 몰림). 이유: 실측 110점이 모두 굴뚝 북~북동쪽 0.5~2.7 km에 "
+                    "있고 그 범위에서 농도가 거의 줄지 않는다(2 km 넘는 곳도 44~192 mg/kg). 공장 500 m 안쪽과 남·서쪽은 실측이 "
+                    "없어 그곳의 지도는 모형이 넘겨짚은 값이다. 배경 5·10 고정은 출처 없는 민감도 값. "
+                    "계산: scripts/fit_sources.py, lib/sources.py")
+            with st.expander("2012 정화계획 오염분포도(2008~09 정밀조사)로 순서 검증"):
+                chk = plan2012_check()
+                table(pd.DataFrame(chk["auc"]), hide_index=True, use_container_width=True)
+                table(pd.DataFrame(chk["bands"]).rename(columns={
+                    "from_m": "굴뚝 거리 (m, 부터)", "to_m": "까지", "colored_cells": "색칠된 칸", "red_share": "그중 대책기준 초과"})
+                    .style.format({"그중 대책기준 초과": "{:.0%}"}), hide_index=True, use_container_width=True)
+                cap("환경부 2012 정화계획 고시 보도자료의 붙임 지도(필지별 비소 대책기준 초과=빨강, 우려기준 초과=노랑)를 굴뚝 중심 "
+                    "동심원으로 위치를 맞춰 10 m 칸으로 옮겼다(scripts/digitize_plan2012.py). 2008~09 정밀조사는 1N 염산 용출법(당시 "
+                    "우려 6, 대책 15 mg/kg)이라 왕수법 지도와 값은 비교하지 않고, 빨강 칸이 노랑 칸보다 높게 나오는지(AUC, 0.5 = "
+                    "구분 못함)만 본다. 색 없는 칸은 기준 미만인지 미조사인지 몰라 뺐다. 분석 격자 안(굴뚝 약 1.7 km)만 쓴다.")
+
+    # ---- 적용 공정: 공법 4개 (값은 method_params·unit_costs·cost_references에서) ----
+    def _rng(pid, unit="", f="{:g}"):
+        lo, hi = mp.loc[pid, "low"], mp.loc[pid, "high"]
+        lo_t = "" if pd.isna(lo) else f.format(lo)
+        return (f"{lo_t}~{f.format(hi)}" if lo_t and lo != hi else f"{f.format(hi)}") + unit
+    _ct = costs.set_index("cost_id")
+    _alt = cost_refs().set_index("ref_id").loc["JANGHANG_ALT_2017"]
+    METHOD_BOX = [
+        ("D", "🧪", "토양세척", "흙을 파서 플랜트에서 씻어 비소를 떼어 내고, 깨끗해진 흙은 되메워요",
+         [("비소 제거율", _rng("WASH_EFF", "%")), ("처리 속도 (1기)", f"{mp.loc['WASH_RATE', 'low'] * ST_T:.0f}~"
+                                               f"{mp.loc['WASH_RATE', 'high'] * ST_T:.0f} t/hr"),
+          ("세립분·슬러지", _rng("WASH_FINES", "% → 반출")), ("장항 실적 단가", f"{_ct.loc['WASH_JH', 'low']:,.0f}원/m³")],
+         ("기준 직접 달성", "")),
+        ("F", "🚛", "반출처리", "흙을 파서 부지 밖 허가시설로 보내요. 부지 안 기준은 바로 맞춰요",
+         [("단가 (FRTR)", f"{_ct.loc['DISP', 'low']:,.0f}~{_ct.loc['DISP', 'high']:,.0f} USD/t"),
+          ("하루 반출 가능량", "[미확인]"), ("국내 사례", "용산 하루 10대 안팎")],
+         ("기준 바로 달성", "")),
+        ("B", "🧱", "안정화", "흙을 파지 않고 철 기반 개량제를 섞어, 몸에 흡수되는 비소를 줄여요",
+         [("흡수 비소 저감률", _rng("STAB_RED", "%")), ("혼합 속도 (1조)", _rng("STAB_RATE", " t/hr")),
+          ("장항 송림숲 사례", f"{_alt['amount_100m_krw']:,.0f}억 · {_alt['soil_m3'] / 1e4:,.1f}만 m³")],
+         ("위해성 승인 " + ("켜짐" if risk_ok else "필요"), "" if risk_ok else "warn")),
+        ("C", "🌿", "식물정화 (고사리)", "비소를 빨아들이는 고사리를 해마다 심고 거둬 흙에서 비소를 빼내요",
+         [("비소 제거량", _rng("PHYTO_RM", " kg/ha·년", "{:.2g}")), ("노지 월동 생존율", f"{mp.loc['PHYTO_WINTER', 'high']:g}% 미만"),
+          ("기준까지", "수십 년 이상")],
+         ("단독으로는 오래 걸림", "warn")),
+    ]
+    boxes = "".join(
+        f'<div class="pbox"><div class="ph"><div class="em">{em}</div><div><div class="nm">{nm}</div>'
+        f'<span class="tag {tone}">{tag}</span></div></div><div class="ds">{ds}</div>'
+        f'<ul>{"".join(f"<li><span>{a}</span><b>{b}</b></li>" for a, b in facts)}</ul></div>'
+        for key, em, nm, ds, facts, (tag, tone) in METHOD_BOX)
+    st.markdown('<div style="height:18px"></div>' + ui.heading("적용 공정", "이 부지에 쓸 수 있는 공법 네 가지. 카드의 값은 "
+                "문헌·실적 범위이고, 아래 '최적 공정'이 구역마다 어느 공법을 쓸지 고릅니다.")
+                + f'<div class="pgrid">{boxes}</div>', unsafe_allow_html=True)
+    cap("제거율·속도: 장항 토양 세척 시험(임진우 외 2014)~Cho 2020, FRTR RACER·원위치 혼합, Boskalis 상용 플랜트. 저감률: "
+        "안진성 외 2017 등. 고사리: Kohda 2022·Matzen 2022, 월동은 오송 2007 초록. 단가: 장항 한국환경공단 2017, FRTR 2006. "
+        "자세한 출처는 ⑥ 근거 화면.", show="값의 출처")
+    st.markdown('<div style="height:22px"></div>' + ui.heading("최적 공정 찾기", "비용·기간·정책 중 하나를 고르면 구역 × 공법 "
+                "배정을 모두 계산하고, 상위 공정을 하루 단위로 다시 확인한 뒤 장비 계획까지 최적화해 하나를 추천합니다."),
+                unsafe_allow_html=True)
     st.markdown("<style>.block-container{padding-bottom:0}.rows{gap:7px}.row{padding:9px 13px}"
                 ".row .ic{width:34px;height:34px;min-width:34px;font-size:17px}.row .tt{font-size:14.5px}"
                 ".kpi{padding:10px 14px}.kpi .kv{font-size:1.45rem}.verdict{padding:13px 18px;margin-bottom:9px}"
@@ -830,116 +995,6 @@ digraph G { rankdir=LR; bgcolor="transparent"; nodesep=0.2; ranksep=0.3;
                 lag.append({"구역": z.name.split(" · ")[0], "🌿 고사리만으로 기준까지 (년, 중앙값)": round(float(np.median(yrs)))})
             table(pd.DataFrame(lag), hide_index=True, use_container_width=True)
 
-# ---------------- ① 발주 조건 ----------------
-elif page == "① 발주 조건":
-    st.markdown(ui.heading("발주처가 고시한 정화 구역과 물량",
-                            "장항에는 실제 발주 문서가 없어, 비소 농도 지도에서 기준 초과 칸을 농도 단계별 세 구역으로 나눠 "
-                            "시연용 발주 조건을 만들었습니다. 지도는 사이드바에서 고릅니다. 실제 사업에서는 이 표를 발주 문서의 "
-                            "구역별 물량·농도로 바꿉니다."), unsafe_allow_html=True)
-    classes = np.zeros(conc.shape, int)
-    for k, z in enumerate(zones, start=1):
-        classes[z.mask] = k
-    left, right = st.columns([3.2, 1.6])
-    with left:
-        if IS_MOCK_MAP:
-            pts, pt_color, pt_name = samples.assign(label="가상 시료"), [248, 250, 252], "가상 시료 지점"
-        else:
-            pts, pt_color, pt_name = measured_points(), [56, 189, 248], "실측 지점 (위치 근사)"
-        layers = list(base_layers) + [raster.bitmap(raster.class_image_url(classes, ZONE_RGB), lats, lons, "zones"),
-                                      pdk.Layer("ScatterplotLayer", id="samples", data=pts, pickable=not IS_MOCK_MAP,
-                                                get_position=["lon", "lat"], get_radius=9 if not IS_MOCK_MAP else 7,
-                                                radius_min_pixels=3 if IS_MOCK_MAP else 5,
-                                                get_fill_color=pt_color + [235], get_line_color=[2, 6, 23],
-                                                stroked=True, line_width_min_pixels=1)] + maps.landmarks()
-        fac_legend = []
-        if conc_src == "sources":
-            layers.append(pdk.Layer("PolygonLayer", id="facilities", data=facility_polygons(), get_polygon="polygon",
-                                    filled=True, get_fill_color="fill", get_line_color=[251, 191, 36],
-                                    line_width_min_pixels=2, stroked=True, pickable=True))
-            fac_legend = [("배출원 후보 (항공사진 판독, ±50 m 이상)", [251, 191, 36])]
-        st.pydeck_chart(maps.deck(layers, maps.VIEW_2D), height=400)
-        st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
-        st.markdown(maps.legend_html([(z.name, list(ZONE_RGB[k])) for k, z in enumerate(zones, start=1)]
-                                     + [(pt_name, pt_color)] + fac_legend), unsafe_allow_html=True)
-    with right:
-        tab = pd.DataFrame([{"구역": z.name, "면적(ha)": round(z.area_ha, 1), "물량(m³)": round(z.volume_m3),
-                             "평균 농도(mg/kg)": round(z.mean_conc, 1), "상위 10% 농도(mg/kg)": round(z.p90_conc, 1)}
-                            for z in zones])
-        table(tab, hide_index=True, use_container_width=True)
-        cov_txt = ", ".join(f"{k} {v:.1f} ha" for k, v in COVER_OUT.items())
-        cov_note = (("시가지·수면 칸을 물량에서 뺐다" if excl_cover else "물량에 시가지·수면 칸이 들어 있다")
-                    + f" (기준 초과 칸 중 {cov_txt}, ESA WorldCover 2021 위성 토지피복). 왼쪽 사이드바에서 바꿀 수 있다. ")
-        st.markdown(ui.cards([("합계 물량", f"{total_v:,.0f}", "m³", f"≈ {total_v * D['SOIL_BD']:,.0f} 톤 "
-                                                                    f"(용적밀도 {D['SOIL_BD']:g} t/m³)")], cols=1),
-                    unsafe_allow_html=True)
-        if IS_MOCK_MAP:
-            cap(cov_note + "농도: 가상 시료 80점(굴뚝 거리·북서풍 침적 가정으로 생성, 반경 1.5 km 비소 평균 42.7·최대 169.8 mg/kg인 "
-                "실제 표토 조사에 보정)을 로그 정규 크리깅으로 이은 예측 중앙값. 지형 DEM(AWS Terrain Tiles)으로 바다를 뺐다. "
-                "구역 경계는 농도 단계로 나눈 것이며 실제 관리 경계가 아니다.")
-        else:
-            pp = plume.load_params()
-            forest_txt = (f"숲 비율(위성 토지피복 © ESA WorldCover project 2021 / Copernicus Sentinel data, CC BY 4.0. "
-                          f"숲 100%면 ×{np.exp(pp['JH_GAMMA_FOREST']):.1f})을 더해 "
-                          if conc_src == "forest" else "숲 효과 없이 ")
-            src_note = ""
-            if conc_src == "sources":
-                sp_ = src_mod.load_params()
-                src_note = (f"농도: 배출원 여러 곳(굴뚝, 공장 핵심부, 원광 하역·야적장)의 기여를 더한 모형. 굴뚝은 타코마에서 배운 "
-                    f"거리 감소, 낮은 시설은 거리 척도 {sp_['GROUND_L_M']:.0f} m·감소 지수 {sp_['GROUND_B']:.0f}(후보 15개 중 "
-                    "교차검증으로 고름)를 쓰고, 배경·배출원별 세기·숲 계수를 장항 실측 110점에 맞춘 예측 중앙값. 시설 위치는 "
-                    "국토지리정보원 국토정보맵 항공사진(1954·1984·1989·2025)에서 굴뚝 기준 방위·거리로 판독한 추정이다. "
-                    "아래 '배출원 모형 비교'를 함께 볼 것. 그 아래 설명은 기본 지도(굴뚝 하나) 기준이다. ")
-            cap(cov_note + src_note + f"농도: 타코마 ASARCO 구리제련소 실측 {pp['N_MEASURED']:,.0f}개 구획(+굴착 {pp['N_CENSORED']:,.0f}개는 "
-                f"하한)으로 맞춘 감소식 — 굴뚝 거리가 2배면 농도 ×{2 ** pp['DECAY_B']:.2f}, 바람이 잦은 쪽이 조금 높음 — 에 "
-                f"장항 바람(ERA5)을 넣고, {forest_txt}장항 실측 {pp['JH_N']:.0f}점(우상덕 외 2010 8점, 안진성 외 2017 6점, "
-                "양경 외 2014 매입구역 6개 구역 96점)으로 농도 수준을 맞춘 예측 중앙값. 실측 지도가 아니다. "
-                "지형 DEM으로 바다를 뺐고, 구역 경계는 농도 단계로 나눈 것이다.")
-            with st.expander("장항 실측과 검증 결과"):
-                mp_ = measured_points()
-                table(mp_[["point_id", "land_use", "depth_cm", "as_mgkg", "source_id", "lat", "lon"]]
-                             .assign(source_id=lambda d: d["source_id"].map(SRC_NAME), as_mgkg=lambda d: d["as_mgkg"].round(1))
-                             .rename(columns={"point_id": "지점·구역", "land_use": "토지", "depth_cm": "깊이(cm)",
-                                              "as_mgkg": "비소(mg/kg, 구역은 평균)", "source_id": "출처",
-                                              "lat": "위도(근사)", "lon": "경도(근사)"}),
-                             hide_index=True, use_container_width=True)
-                table(pd.DataFrame([
-                    {"모형": "수준 + 거리·바람 (숲 미반영)", "전체": pp["CV_JH_RMSE_TREND"], "논문 지점 14점": pp["CV_JH_RMSE_POINTS_TREND"]},
-                    {"모형": "+ 숲 비율 (기본 지도)", "전체": pp["CV_JH_RMSE_FOREST"], "논문 지점 14점": pp["CV_JH_RMSE_POINTS_FOREST"]},
-                    {"모형": "+ 숲 비율 + 잔차 크리깅 (지도에 안 씀)", "전체": pp["CV_JH_RMSE_FOREST_RK"], "논문 지점 14점": None},
-                ]).round(3), hide_index=True, use_container_width=True)
-                cap(f"표: 묶음 교차검증 RMSE(log). 논문 지점 하나 또는 양경 2014 구역 하나(16점 통째로)씩 빼고 나머지 "
-                    f"{pp['CV_JH_GROUPS']:.0f}-1개 묶음으로 맞춘 뒤 뺀 것을 예측했다. RMSE 0.57이면 대략 1.8배 안팎의 오차. "
-                    "숲을 넣으면 오차가 줄고, 실측 잔차를 크리깅으로 번지게 하면 오히려 커져 지도에는 넣지 않았다. "
-                    "양경 2014 시료는 구역 안 개별 위치를 몰라 구역 중심에 두었다(값은 Fig.3 막대에서 읽음). "
-                    "위치는 논문 지점도를 기준점 4~5개(굴뚝·언덕 정상·해안선·도로 교차)로 맞춰 읽은 근사값(수십 m~100 m 오차).")
-            with st.expander("배출원 모형 비교: 굴뚝 하나 vs 공장 시설별 배출원"):
-                cmp_ = src_mod.load_compare()
-                show = cmp_.assign(bg_mode=lambda d: d["bg_mode"].map({"fit": "맞춤", "fixed_5": "5 고정(민감도)",
-                                                                      "fixed_10": "10 고정(민감도)"}).fillna("—"))
-                table(show.rename(columns={"label": "모형", "bg_mode": "배경", "cv_rmse_log": "교차검증 RMSE(log)",
-                                                  "bg_mgkg": "배경(mg/kg)", "area_gt25_ha": "기준 초과 면적(ha)",
-                                                  "q_by_group": "배출원별 세기(맞춤값)", "ground_L_m": "시설 거리 척도(m)",
-                                                  "ground_b": "시설 감소 지수"})[
-                                 ["모형", "배경", "교차검증 RMSE(log)", "기준 초과 면적(ha)", "배경(mg/kg)",
-                                  "배출원별 세기(맞춤값)", "시설 거리 척도(m)", "시설 감소 지수"]],
-                             hide_index=True, use_container_width=True)
-                cap("모든 모형의 교차검증 오차가 0.51~0.55로 비슷하고, 기준 초과 면적도 370~390 ha로 지금 지도(356 ha)와 "
-                    "크게 다르지 않다. 공장 가까이 몰리는 좁은 모양(거리 척도 50~200 m)은 오차가 커서 고르지 않았고, 시설에도 "
-                    "넓게 퍼지는 모양(800 m)이 골라졌다. 굴뚝과 원광 야적장은 둘 다 굴뚝 동쪽 700 m 안에 있어 실측으로는 "
-                    "구분되지 않는다(배경 값에 따라 세기가 한쪽으로 몰림). 이유: 실측 110점이 모두 굴뚝 북~북동쪽 0.5~2.7 km에 "
-                    "있고 그 범위에서 농도가 거의 줄지 않는다(2 km 넘는 곳도 44~192 mg/kg). 공장 500 m 안쪽과 남·서쪽은 실측이 "
-                    "없어 그곳의 지도는 모형이 넘겨짚은 값이다. 배경 5·10 고정은 출처 없는 민감도 값. "
-                    "계산: scripts/fit_sources.py, lib/sources.py")
-            with st.expander("2012 정화계획 오염분포도(2008~09 정밀조사)로 순서 검증"):
-                chk = plan2012_check()
-                table(pd.DataFrame(chk["auc"]), hide_index=True, use_container_width=True)
-                table(pd.DataFrame(chk["bands"]).rename(columns={
-                    "from_m": "굴뚝 거리 (m, 부터)", "to_m": "까지", "colored_cells": "색칠된 칸", "red_share": "그중 대책기준 초과"})
-                    .style.format({"그중 대책기준 초과": "{:.0%}"}), hide_index=True, use_container_width=True)
-                cap("환경부 2012 정화계획 고시 보도자료의 붙임 지도(필지별 비소 대책기준 초과=빨강, 우려기준 초과=노랑)를 굴뚝 중심 "
-                    "동심원으로 위치를 맞춰 10 m 칸으로 옮겼다(scripts/digitize_plan2012.py). 2008~09 정밀조사는 1N 염산 용출법(당시 "
-                    "우려 6, 대책 15 mg/kg)이라 왕수법 지도와 값은 비교하지 않고, 빨강 칸이 노랑 칸보다 높게 나오는지(AUC, 0.5 = "
-                    "구분 못함)만 본다. 색 없는 칸은 기준 미만인지 미조사인지 몰라 뺐다. 분석 격자 안(굴뚝 약 1.7 km)만 쓴다.")
 
 # ---------------- ② 공법별 기준 달성 ----------------
 elif page == "② 공법별 기준 달성":

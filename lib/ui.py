@@ -51,6 +51,26 @@ section[data-testid="stSidebar"] [data-testid="stNumberInput"] input {font-size:
 .dtab td {padding:8px 12px; border-bottom:1px solid #f1f3f5; color:var(--ink); vertical-align:top;}
 .dtab tbody tr:last-child td {border-bottom:none;}
 .dtab tbody tr:hover td {background:#f8fafc;}
+/* ① 적용 공정 박스 */
+.pgrid {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:4px 0 6px;}
+@media (max-width:1000px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+.pbox {border:1px solid var(--line); border-radius:12px; padding:16px 16px 12px; background:var(--panel);
+  display:flex; flex-direction:column; gap:10px; transition:transform .2s ease, box-shadow .2s ease, border-color .2s ease;}
+.pbox:hover {transform:translateY(-3px); box-shadow:0 10px 24px rgba(17,24,39,.08); border-color:rgba(59,130,246,.45);}
+.pbox .ph {display:flex; gap:12px; align-items:center;}
+.pbox .em {font-size:26px; width:50px; height:50px; min-width:50px; border-radius:14px; display:flex; align-items:center;
+  justify-content:center; background:var(--panel2);}
+.pbox .nm {font-weight:800; font-size:1rem; color:var(--ink); margin-bottom:3px;}
+.pbox .tag {display:inline-block; font-size:.7rem; font-weight:700; padding:2px 8px; border-radius:999px;
+  background:var(--accent-soft); color:var(--accent-ink) !important;}
+.pbox .tag.warn {background:#fef3c7; color:#92400e !important;}
+.pbox .ds {font-size:.82rem; color:var(--sub); line-height:1.55; min-height:2.6em;}
+.pbox ul {margin:0; padding:0; list-style:none; font-size:.78rem;}
+.pbox li {display:block; border-top:1px dashed var(--line); padding:6px 0 5px;
+  color:var(--mute);}
+.pbox li span {display:block; font-size:.7rem; color:var(--mute);}
+.pbox li b {display:block; color:var(--ink); font-weight:700; font-size:.86rem; margin-top:1px;}
+.row .tt .zt {font-size:.74rem; font-weight:500; color:var(--mute); margin-left:4px;}
 h1,h2,h3,h4,p,span,label,div {color:var(--ink);}
 /* 카드 */
 .card,.kpi,.mc,.zc,.verdict,.panel,.fac,.hero,.empty,.kvbox {background:var(--panel); border:1px solid var(--line);
