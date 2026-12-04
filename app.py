@@ -213,28 +213,47 @@ def rec_note(rec: dict) -> str:
 
 
 # ---------------- 사이드바: 가정값 조정 ----------------
+# 도움말(?)에 넣는 실제 사례: 사용자가 고른 값이 현실적인지 비교하도록 (값은 모두 data/v2의 등록된 표에서 읽는다)
+from lib import actuals as act_mod
+ACT = act_mod.load()                                         # 장항 정화사업 실적 (janghang_actuals.csv)
+DREF = est.depth_references().set_index("ref_id")           # 장항 오염면적·토량 (depth_references.csv)
+JH_ALT_M3 = float(cost_refs().set_index("ref_id").loc["JANGHANG_ALT_2017", "soil_m3"])   # 송림숲 대안공법 물량
+ST_T = 0.90718474                                           # short ton → t (FRTR 세척 속도 단위)
 with st.sidebar:
     st.markdown("### 🧮 장항 정화 견적·입찰 검토")
     st.markdown("**발주 조건 (시연용 가정)**")
     conc_src = st.radio("비소 농도 지도", list(CONC_SOURCES), format_func=CONC_SHORT.get,
                         help="추정 지도: 타코마 구리제련소 실측 2만여 구획에서 배운 거리·바람 감소 모양에, 장항 실측 "
                              "110점(논문 3편)으로 농도 수준과 숲 효과를 맞춘 회귀. 숲 비율은 ESA WorldCover 2021 위성 "
-                             "토지피복. 실측 지도가 아닙니다. 보기: "
+                             "토지피복. 실측 지도가 아닙니다. 실제 장항 정화사업은 오염면적 "
+                             f"{DREF.loc['KECO2017_TOTAL', 'area_m2'] / 1e4:,.0f} ha · 정화대상토량 "
+                             f"{DREF.loc['KECO2017_TOTAL', 'soil_m3'] / 1e4:,.1f}만 m³(한국환경공단 2017), 2008~09 정밀조사 "
+                             f"반경 4 km는 {DREF.loc['ME2012_4KM', 'area_m2'] / 1e4:,.0f} ha · "
+                             f"{DREF.loc['ME2012_4KM', 'soil_m3'] / 1e4:,.1f}만 m³(환경부 2012)이다. 추정 지도는 기준 초과 "
+                             "면적이 이보다 넓게 나와 물량이 크다(화면 위 띠의 ha·m³와 비교). 보기: "
                              + " / ".join(CONC_SOURCES.values()))
     depth = st.slider("정화 깊이 (m)", 0.1, 1.5, float(D["DEPTH_M"]), 0.05,
                       help=f"기본값 {D['DEPTH_M']:.2f} m = 장항 정화사업 정화대상토량 704,602 m³ ÷ 오염면적 1,123,673 m² "
-                           "(한국환경공단 2017, 코드 계산). 구역마다 다르다(비매입 약 0.91 m, 매입 약 0.56 m, ⑥ 화면). "
+                           f"(한국환경공단 2017, 코드 계산). 장항 사례 범위: 매입구역 "
+                           f"{DREF.loc['KECO2017_PURCHASE', 'depth_m']:.2f} m ~ 비매입구역 "
+                           f"{DREF.loc['KECO2017_NONPURCHASE', 'depth_m']:.2f} m(⑥ 화면). 이 안이면 사례와 맞는다. "
                            "실제 발주에서는 고시 물량을 그대로 쓴다.")
     excl_cover = st.toggle("시가지·수면은 정화 물량에서 빼기", value=False,
                            help="ESA WorldCover 2021(10 m) 위성 토지피복에서 시가지(도로·건물·제련소 부지)와 수면(하천·저수지)인 "
                                 "칸을 구역에서 뺀다. 포장·건물 아래 흙은 철거 때 따로 다룬다고 보는 가정. 10 m 해상도라 좁은 "
                                 "도로는 잘 안 잡히고, 2021 영상이라 이미 정화한 땅이 초지·나지로 보일 수 있다.")
-    deadline = st.slider("준공 기한 (개월)", 6, 120, int(D["DEADLINE_MONTHS"]), 1, help="가정값 (시연용).")
+    deadline = st.slider("준공 기한 (개월)", 6, 120, int(D["DEADLINE_MONTHS"]), 1,
+                         help=f"가정값 (시연용, 근거 없음). 장항 실적: 비매입구역 {ACT['JH_NB_SOIL_M3'] / 1e4:,.1f}만 m³를 "
+                              f"{ACT['JH_NB_MONTHS']:.0f}개월에 정화(기사), 매입구역 세척 {ACT['JH_B_WASH_M3'] / 1e4:,.1f}만 m³를 "
+                              f"플랜트 {ACT['JH_B_PLANTS']:.0f}대로 {ACT['JH_B_START_YEAR']:.0f}년 {ACT['JH_B_START_MONTH']:.0f}월~"
+                              f"{ACT['JH_B_END_YEAR']:.0f}년(완료 월 [미확인], 기사·논문). 물량이 이보다 크면 기한도 그만큼 "
+                              "길게 잡아야 현실적이다.")
     st.markdown("**장비 계획 (가정)**")
     wash_2shift = st.toggle("세척 플랜트 2교대 (하루 16시간)", value=int(D["WASH_SHIFTS"]) == 2,
                             help="기본은 모든 장비 하루 8시간(근로기준법·표준품셈). 켜면 세척 플랜트만 2교대로 16시간 돌리고, "
                                  "굴착·운반·되메움·안정화·식재는 낮 8시간 그대로. 공사기간 산정기준 제11조③의 연속작업(교대근무) "
-                                 "시나리오. 야간 할증 인건비는 단가에 넣지 않았고, 국내 정화 현장 교대 운영 사례는 확인하지 못함")
+                                 "시나리오. 야간 할증 인건비는 단가에 넣지 않았고, 국내 정화 현장 교대 운영 사례는 확인하지 못함"
+                                 "[미확인]. 해외 사례: 도쿄 도요스는 세척 플랜트를 24시간 가동(도쿄도 2012). 국내 근거로는 끈 쪽이 맞다.")
     # 추천 장비 수: ⑦ 화면이 쓰는 조합(⑦ 화면에서 고른 공법 → ③ 상위 조합 → 전 구역 세척 순)과 지금 기한·깊이로 계산
     _act = [z.zone_id for z in zones_for(conc_src, depth, int(excl_cover)) if z.volume_m3 > 0]
     _prev = st.session_state.get("best_combo") or {}
@@ -258,14 +277,22 @@ with st.sidebar:
            + ("추천이 같다." if REC_HCAP["counts"] == REC["counts"] and REC_HCAP["attainable"] == REC["attainable"]
               else f"{sizing.text(REC_HCAP)}{rec_note(REC_HCAP) or ', 기한 가능'}.") if REC_HCAP else ""))
     wash_units = st.number_input("세척 플랜트 수 (기)", 1, sizing.plant_max(mp), min(REC_N["wash"], sizing.plant_max(mp)),
-                                 help=f"1기 처리 속도 {mp.loc['WASH_RATE', 'low']:g}~{mp.loc['WASH_RATE', 'high']:g} t/hr "
-                                      "(FRTR 비용모델·상용 플랜트 사양). 기본값은 위 추천값. 최댓값은 한 현장 동시 가동 문헌 "
-                                      f"사례 최대 {sizing.plant_max(mp)}기(런던 2010. 장항 매입구역·도쿄 도요스 3기)")
+                                 help=f"1기 처리 속도 {mp.loc['WASH_RATE', 'low']:g}~{mp.loc['WASH_RATE', 'high']:g} short ton/hr "
+                                      f"(약 {mp.loc['WASH_RATE', 'low'] * ST_T:.0f}~{mp.loc['WASH_RATE', 'high'] * ST_T:.0f} t/hr, "
+                                      "FRTR 비용모델·상용 플랜트 사양). 장항 매입구역 3공구 실적은 시간당 평균 "
+                                      f"{ACT['JH_B_RATE_M3H']:g} m³(약 {ACT['JH_B_RATE_M3H'] * D['SOIL_BD']:.0f} t, 범위 하한 근처, "
+                                      "하루 가동 시간 [미확인], 기사). 사례 대수: 장항 매입구역·도쿄 도요스 3기, 런던 2010 "
+                                      f"{sizing.plant_max(mp)}기(입력 최댓값). 대형 현장 사례는 3~{sizing.plant_max(mp)}기. "
+                                      "기본값은 위 추천값")
     disp_units = st.number_input("굴착·반출 장비 조 수", 1, 30, REC_N["haul"],
-                                 help=f"1조 {D['DISP_RATE_T_HR']:g} t/hr (출처 없는 가정값). 기본값은 위 추천 반출 조 수")
+                                 help=f"1조 {D['DISP_RATE_T_HR']:g} t/hr (출처 없는 가정값). 하루 반출 사례: 용산 정비창은 "
+                                      "1년간 매일 25 t 트럭 100대 이상을 실어야 하는 양이었지만 실제로는 하루 10대 안팎에 그친 "
+                                      "경우가 많았다(대한경제 2021). 조를 늘린 만큼 반출처리시설이 받아 줄지는 [미확인]이라, "
+                                      "어떤 값을 넣어도 근거가 없다. 기본값은 위 추천 반출 조 수")
     stab_units = st.number_input("안정화 장비 조 수", 1, 30, REC_N["stab"],
                                  help=f"1조 {mp.loc['STAB_RATE', 'low']:g}~{mp.loc['STAB_RATE', 'high']:g} t/hr "
-                                      "(FRTR 원위치 얕은 혼합). 기본값은 위 추천값 (안정화 구역이 없으면 1)")
+                                      "(FRTR 원위치 얕은 혼합, 속도는 근거 있음). 한 현장에 몇 조를 투입했는지 사례는 [미확인]. "
+                                      "기본값은 위 추천값 (안정화 구역이 없으면 1)")
     basis = st.radio("단가 기준", ["JANGHANG", "FRTR"], horizontal=True,
                      format_func=lambda b: "장항 계약 단가 (국내)" if b == "JANGHANG" else "미국 FRTR 환산",
                      help="장항 계약 단가: 세척 235,660원/m³(2017년 진행 중 공구), 대안공법(안정화 등) 사업비÷물량. 장항 값이 없는 반출·식물정화는 "
@@ -273,7 +300,8 @@ with st.sidebar:
     risk_ok = st.toggle("위해성평가 기반 정화목표 승인 (가정)", value=bool(D["RISK_BASED_OK"]),
                         help="켜면 안정화도 '기준 달성'으로 본다. 토양환경보전법 제15조의5는 위해성평가 결과를 정화 범위·"
                              "시기·수준에 반영하도록 허용하며(사전검증·사후관리 조건), 장항 송림숲은 이 절차로 굴착 없이 "
-                             "안정화·복토·식생을 적용했다(한국환경공단 2017).")
+                             f"{JH_ALT_M3:,.0f} m³에 안정화·복토·식생을 적용했다(한국환경공단 2017). 숲 구역을 안정화로 "
+                             "본다면 켠 쪽도 사례와 맞는다.")
     n_mc = st.select_slider("반복 계산 횟수", [500, 1000, 2000, 4000], value=2000)
     loss_target = st.select_slider("허용 손실 확률 (입찰가 참고선)", [0.05, 0.1, 0.2, 0.3], value=0.1,
                                    format_func=lambda x: f"{x:.0%}")
