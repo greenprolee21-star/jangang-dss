@@ -1411,7 +1411,7 @@ elif page == "⑦ 공정 시뮬레이션":
     with t0:
         d3 = tl3d.build_data(res, float(pv["VEG_ESTABLISH_MONTHS"]), int(pv["PHYTO_HARVEST"]), int(pv["PHYTO_PLANT_START"]),
                              float(pv["BLOCK_M"]))
-        components.html(tl3d.html(d3, texture, bm_credit, 230), height=240)
+        components.html(tl3d.html(d3, texture, bm_credit, 450), height=460)
         cap("▶ 재생 · 끌어서 돌리기 · 휠로 확대. 블록 날짜는 공정 시뮬레이션 중앙값이고, 나무 모양·크기는 그림 표현이에요.")
     with t1:
         c1, c2 = st.columns([1.2, 2])
