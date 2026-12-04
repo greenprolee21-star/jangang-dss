@@ -91,6 +91,7 @@ h1,h2,h3,h4,p,span,label,div {color:var(--ink);}
 .card .k {font-size:.78rem; color:var(--mute); margin-bottom:6px; font-weight:600;}
 .card .v {font-size:1.4rem; font-weight:800; color:var(--ink); line-height:1.1;}
 .card .s {font-size:.74rem; color:var(--mute); margin-top:6px;}
+.card .s:empty {display:none;}
 .card .v .u {font-size:.9rem; font-weight:600; color:var(--sub); margin-left:3px;}
 .q {font-size:1.3rem; font-weight:800; color:var(--ink); margin:8px 0 4px;}
 .lead {color:var(--sub); margin-bottom:12px; font-size:.93rem;}

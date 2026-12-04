@@ -624,31 +624,32 @@ if page == PAGES[0]:
                                     filled=True, get_fill_color="fill", get_line_color=[251, 191, 36],
                                     line_width_min_pixels=2, stroked=True, pickable=True))
             fac_legend = [("배출원 후보 (항공사진 판독, ±50 m 이상)", [251, 191, 36])]
-        st.pydeck_chart(maps.deck(layers, maps.VIEW_2D), height=560)
+        st.pydeck_chart(maps.deck(layers, maps.VIEW_2D), height=420)
         st.markdown(credit_html(bm_credit), unsafe_allow_html=True)
-        st.markdown(maps.legend_html([(z.name, list(ZONE_RGB[k])) for k, z in enumerate(zones, start=1)]
-                                     + [(pt_name, pt_color)] + fac_legend), unsafe_allow_html=True)
+        st.markdown(maps.legend_html([(pt_name, pt_color)] + fac_legend), unsafe_allow_html=True)   # 구역 색은 오른쪽 구역 박스가 범례
     with right:
         _a = sum(z.area_ha for z in zones)
         _mean = sum(z.mean_conc * z.area_ha for z in zones) / max(_a, 1e-9)
         _max = max((float(z.conc_mgkg.max()) for z in zones if len(z.conc_mgkg)), default=float("nan"))
         st.markdown('<div class="sec-h">오염 지표</div>' + ui.cards([
-            ("기준 초과 면적", f"{total_a:,.0f}", "ha", f"우려기준 {STD_AS:g} mg/kg (1지역)"),
-            ("정화할 흙", f"{total_v / 1e4:,.1f}", "만 m³", f"깊이 {depth:.2f} m · 약 {total_v * D['SOIL_BD'] / 1e4:,.0f}만 톤"),
-            ("평균 농도", f"{_mean:,.0f}", "mg/kg", f"기준의 {_mean / STD_AS:.1f}배 (면적 가중)"),
-            ("가장 진한 곳", f"{_max:,.0f}", "mg/kg", f"기준의 {_max / STD_AS:.1f}배"),
+            ("기준 초과 면적", f"{total_a:,.0f}", "ha", ""),
+            ("정화할 흙", f"{total_v / 1e4:,.1f}", "만 m³", ""),
+            ("평균 농도", f"{_mean:,.0f}", "mg/kg", ""),
+            ("가장 진한 곳", f"{_max:,.0f}", "mg/kg", ""),
         ], cols=2), unsafe_allow_html=True)
+        ind_note = (f"우려기준 {STD_AS:g} mg/kg(1지역) 초과 칸. 정화할 흙 = 면적 × 깊이 {depth:.2f} m (약 "
+            f"{total_v * D['SOIL_BD'] / 1e4:,.0f}만 톤). 평균은 면적 가중(기준의 {_mean / STD_AS:.1f}배), 가장 진한 곳은 기준의 "
+            f"{_max / STD_AS:.1f}배. ")
         zrow = "".join(
             f'<div class="row"><div class="ic" style="background:rgba{ZONE_RGB[k] + (0.22,)}">'
             f'<span style="color:rgb{ZONE_RGB[k]};font-size:20px">●</span></div>'
-            f'<div class="tx"><div class="tt">{z.name.split(" · ")[0]} <span class="zt">{z.name.split(" · ")[1]}</span></div>'
-            f'<div class="ds">{z.area_ha:,.0f} ha · {z.volume_m3 / 1e4:,.1f}만 m³ · 평균 {z.mean_conc:,.0f} · '
-            f'상위 10% {z.p90_conc:,.0f} mg/kg</div></div></div>'
+            f'<div class="tx"><div class="tt">{z.name.split(" · ")[1]}</div>'
+            f'<div class="ds">{z.area_ha:,.0f} ha · {z.volume_m3 / 1e4:,.1f}만 m³</div></div></div>'
             for k, z in enumerate(zones, start=1))
         st.markdown(f'<div class="sec-h" style="margin-top:6px">구역 (농도 단계)</div><div class="rows">{zrow}</div>',
                     unsafe_allow_html=True)
         cov_txt = ", ".join(f"{k} {v:.1f} ha" for k, v in COVER_OUT.items())
-        cov_note = (("시가지·수면 칸을 물량에서 뺐다" if excl_cover else "물량에 시가지·수면 칸이 들어 있다")
+        cov_note = ind_note + (("시가지·수면 칸을 물량에서 뺐다" if excl_cover else "물량에 시가지·수면 칸이 들어 있다")
                     + f" (기준 초과 칸 중 {cov_txt}, ESA WorldCover 2021 위성 토지피복). 왼쪽 사이드바에서 바꿀 수 있다. ")
         if IS_MOCK_MAP:
             cap(cov_note + "농도: 가상 시료 80점(굴뚝 거리·북서풍 침적 가정으로 생성, 반경 1.5 km 비소 평균 42.7·최대 169.8 mg/kg인 "
@@ -720,43 +721,16 @@ if page == PAGES[0]:
                     "우려 6, 대책 15 mg/kg)이라 왕수법 지도와 값은 비교하지 않고, 빨강 칸이 노랑 칸보다 높게 나오는지(AUC, 0.5 = "
                     "구분 못함)만 본다. 색 없는 칸은 기준 미만인지 미조사인지 몰라 뺐다. 분석 격자 안(굴뚝 약 1.7 km)만 쓴다.")
 
-    # ---- 적용 공정: 공법 4개 (값은 method_params·unit_costs·cost_references에서) ----
-    def _rng(pid, unit="", f="{:g}"):
-        lo, hi = mp.loc[pid, "low"], mp.loc[pid, "high"]
-        lo_t = "" if pd.isna(lo) else f.format(lo)
-        return (f"{lo_t}~{f.format(hi)}" if lo_t and lo != hi else f"{f.format(hi)}") + unit
-    _ct = costs.set_index("cost_id")
-    _alt = cost_refs().set_index("ref_id").loc["JANGHANG_ALT_2017"]
-    METHOD_BOX = [
-        ("D", "🧪", "토양세척", "흙을 파서 플랜트에서 씻어 비소를 떼어 내고, 깨끗해진 흙은 되메워요",
-         [("비소 제거율", _rng("WASH_EFF", "%")), ("처리 속도 (1기)", f"{mp.loc['WASH_RATE', 'low'] * ST_T:.0f}~"
-                                               f"{mp.loc['WASH_RATE', 'high'] * ST_T:.0f} t/hr"),
-          ("세립분·슬러지", _rng("WASH_FINES", "% → 반출")), ("장항 실적 단가", f"{_ct.loc['WASH_JH', 'low']:,.0f}원/m³")],
-         ("기준 직접 달성", "")),
-        ("F", "🚛", "반출처리", "흙을 파서 부지 밖 허가시설로 보내요. 부지 안 기준은 바로 맞춰요",
-         [("단가 (FRTR)", f"{_ct.loc['DISP', 'low']:,.0f}~{_ct.loc['DISP', 'high']:,.0f} USD/t"),
-          ("하루 반출 가능량", "[미확인]"), ("국내 사례", "용산 하루 10대 안팎")],
-         ("기준 바로 달성", "")),
-        ("B", "🧱", "안정화", "흙을 파지 않고 철 기반 개량제를 섞어, 몸에 흡수되는 비소를 줄여요",
-         [("흡수 비소 저감률", _rng("STAB_RED", "%")), ("혼합 속도 (1조)", _rng("STAB_RATE", " t/hr")),
-          ("장항 송림숲 사례", f"{_alt['amount_100m_krw']:,.0f}억 · {_alt['soil_m3'] / 1e4:,.1f}만 m³")],
-         ("위해성 승인 " + ("켜짐" if risk_ok else "필요"), "" if risk_ok else "warn")),
-        ("C", "🌿", "식물정화 (고사리)", "비소를 빨아들이는 고사리를 해마다 심고 거둬 흙에서 비소를 빼내요",
-         [("비소 제거량", _rng("PHYTO_RM", " kg/ha·년", "{:.2g}")), ("노지 월동 생존율", f"{mp.loc['PHYTO_WINTER', 'high']:g}% 미만"),
-          ("기준까지", "수십 년 이상")],
-         ("단독으로는 오래 걸림", "warn")),
-    ]
-    boxes = "".join(
-        f'<div class="pbox"><div class="ph"><div class="em">{em}</div><div><div class="nm">{nm}</div>'
-        f'<span class="tag {tone}">{tag}</span></div></div><div class="ds">{ds}</div>'
-        f'<ul>{"".join(f"<li><span>{a}</span><b>{b}</b></li>" for a, b in facts)}</ul></div>'
-        for key, em, nm, ds, facts, (tag, tone) in METHOD_BOX)
-    st.markdown('<div style="height:18px"></div>' + ui.heading("적용 공정", "이 부지에 쓸 수 있는 공법 네 가지. 카드의 값은 "
-                "문헌·실적 범위이고, 아래 '최적 공정'이 구역마다 어느 공법을 쓸지 고릅니다.")
+    # ---- 적용 공정: 공법 4개 (고정 설명) ----
+    METHOD_BOX = [("🧪", "토양세척", "흙을 파서 플랜트에서 씻어 비소를 떼어 내고, 깨끗해진 흙은 되메워요"),
+                  ("🚛", "반출처리", "흙을 파서 부지 밖 허가시설로 보내요. 부지 안 기준은 바로 맞춰요"),
+                  ("🧱", "안정화", "흙을 파지 않고 철 기반 개량제를 섞어, 몸에 흡수되는 비소를 줄여요"),
+                  ("🌿", "식물정화 (고사리)", "비소를 빨아들이는 고사리를 해마다 심고 거둬 흙에서 비소를 빼내요")]
+    boxes = "".join(f'<div class="pbox"><div class="ph"><div class="em">{em}</div><div class="nm">{nm}</div></div>'
+                    f'<div class="ds">{ds}</div></div>' for em, nm, ds in METHOD_BOX)
+    st.markdown('<div style="height:18px"></div>' + ui.heading("적용 공정", "이 부지에 쓸 수 있는 공법 네 가지. 공법별 효율·속도·"
+                "단가 범위는 ② 공법 효과와 ⑥ 근거 화면에, 구역마다 어느 공법을 쓸지는 아래 '최적 공정 찾기'가 고릅니다.")
                 + f'<div class="pgrid">{boxes}</div>', unsafe_allow_html=True)
-    cap("제거율·속도: 장항 토양 세척 시험(임진우 외 2014)~Cho 2020, FRTR RACER·원위치 혼합, Boskalis 상용 플랜트. 저감률: "
-        "안진성 외 2017 등. 고사리: Kohda 2022·Matzen 2022, 월동은 오송 2007 초록. 단가: 장항 한국환경공단 2017, FRTR 2006. "
-        "자세한 출처는 ⑥ 근거 화면.", show="값의 출처")
     st.markdown('<div style="height:22px"></div>' + ui.heading("최적 공정 찾기", "비용·기간·정책 중 하나를 고르면 구역 × 공법 "
                 "배정을 모두 계산하고, 상위 공정을 하루 단위로 다시 확인한 뒤 장비 계획까지 최적화해 하나를 추천합니다."),
                 unsafe_allow_html=True)
