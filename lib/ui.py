@@ -129,6 +129,12 @@ div[data-baseweb="input"], div[data-baseweb="select"] > div, .stNumberInput inpu
 .cap{font-size:11.5px;color:var(--mute);line-height:17px;margin:2px 0 4px;cursor:help;
   display:-webkit-box !important;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden !important;max-height:34px}
+/* 설명은 화면에 쓰지 않고 마우스를 올리면 뜬다 (app.py cap·note) */
+.capi{font-size:11.5px;color:var(--mute);line-height:17px;margin:0 0 2px;cursor:help}
+.capi .ii{opacity:.75}
+.note{font-size:12.5px;padding:6px 12px;border-radius:10px;margin:4px 0;cursor:help;font-weight:600}
+.note.warn{background:rgba(251,191,36,.08);color:#f59e0b;border:1px solid rgba(251,191,36,.3)}
+.note.info{background:rgba(96,165,250,.08);color:#60a5fa;border:1px solid rgba(96,165,250,.3)}
 </style>
 """
 
@@ -164,6 +170,13 @@ def cards(items: list[tuple[str, str, str, str]], cols: int = 4) -> str:
 
 def question(q: str, lead: str) -> str:
     return f'<div class="q">{q}</div><div class="lead">{lead}</div>'
+
+
+def heading(q: str, tip: str) -> str:
+    """v2 화면 제목. 설명은 화면에 쓰지 않고 ⓘ에 마우스를 올리면 뜬다 (v1은 question을 그대로 쓴다)."""
+    import html as _h
+    return (f'<div class="q" style="margin-bottom:10px">{q}'
+            f'<i class="i" title="{_h.escape(tip, quote=True)}">i</i></div>')
 
 
 def legend(gradient_css: str, ticks: list[str], title: str = "") -> str:

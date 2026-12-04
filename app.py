@@ -42,11 +42,24 @@ ZONE_RGB = {1: (250, 204, 21), 2: (249, 115, 22), 3: (220, 38, 38)}
 METHOD_NAMES = {k: f"{k}. {v}" for k, v in eff.METHODS.items()}
 
 
-def cap(text: str):
-    """설명 문구. 두 줄까지만 보이고 나머지는 마우스를 올리면 뜬다 (한 화면에 들어가게)."""
+def cap(text: str, show: str = ""):
+    """설명·근거 문구. 화면에는 쓰지 않고 'ⓘ 근거'에 마우스를 올리면 뜬다 (글을 줄여 한눈에 보이게).
+    show = 꼭 화면에 보여야 하는 짧은 한 줄 (그 뒤에 ⓘ)."""
     import html as _h
-    st.markdown(f'<div class="cap" title="{_h.escape(text, quote=True)}">{_h.escape(text)}</div>',
-                unsafe_allow_html=True)
+    body = f'{_h.escape(show)} <span class="ii">ⓘ</span>' if show else '<span class="ii">ⓘ 근거</span>'
+    st.markdown(f'<div class="capi" title="{_h.escape(text, quote=True)}">{body}</div>', unsafe_allow_html=True)
+
+
+def note(short: str, full: str = "", tone: str = "warn"):
+    """경고·안내 한 줄. 자세한 내용(full)은 마우스를 올리면 뜬다."""
+    import html as _h
+    st.markdown(f'<div class="note {tone}" title="{_h.escape(full or short, quote=True)}">'
+                f'{"!" if tone == "warn" else "ⓘ"} {_h.escape(short)}</div>', unsafe_allow_html=True)
+
+
+def pct_txt(x: float) -> str:
+    """0보다 크지만 반올림하면 0%가 되는 비율은 '1% 미만'으로 쓴다."""
+    return "1% 미만" if 0 < x < 0.005 else f"{x:.0%}"
 
 
 # ---------------- 데이터·모형 (캐시) ----------------
@@ -69,6 +82,7 @@ CONC_SOURCES = {
     "sources": "추정 지도 · 시설별 배출원 (굴뚝 + 공장 핵심부 + 원광 야적장, 비교)",
     "mock": "가상 시료 80점 (v2 초기 시연용)",
 }
+CONC_SHORT = {"forest": "추정 지도 (기본)", "noforest": "숲 미반영", "sources": "시설별 배출원", "mock": "가상 시료"}
 SRC_NAME = {"SRC-WOO2010": "우상덕 외 2010", "SRC-AHN2017": "안진성 외 2017", "SRC-YANG2014": "양경 외 2014"}
 
 
@@ -201,12 +215,12 @@ def rec_note(rec: dict) -> str:
 # ---------------- 사이드바: 가정값 조정 ----------------
 with st.sidebar:
     st.markdown("### 🧮 장항 정화 견적·입찰 검토")
-    cap("v2 · 정화업체·컨설팅사 견적 담당자용 · 비소(As)")
     st.markdown("**발주 조건 (시연용 가정)**")
-    conc_src = st.radio("비소 농도 지도", list(CONC_SOURCES), format_func=CONC_SOURCES.get,
+    conc_src = st.radio("비소 농도 지도", list(CONC_SOURCES), format_func=CONC_SHORT.get,
                         help="추정 지도: 타코마 구리제련소 실측 2만여 구획에서 배운 거리·바람 감소 모양에, 장항 실측 "
                              "110점(논문 3편)으로 농도 수준과 숲 효과를 맞춘 회귀. 숲 비율은 ESA WorldCover 2021 위성 "
-                             "토지피복. 실측 지도가 아닙니다.")
+                             "토지피복. 실측 지도가 아닙니다. 보기: "
+                             + " / ".join(CONC_SOURCES.values()))
     depth = st.slider("정화 깊이 (m)", 0.1, 1.5, float(D["DEPTH_M"]), 0.05,
                       help=f"기본값 {D['DEPTH_M']:.2f} m = 장항 정화사업 정화대상토량 704,602 m³ ÷ 오염면적 1,123,673 m² "
                            "(한국환경공단 2017, 코드 계산). 구역마다 다르다(비매입 약 0.91 m, 매입 약 0.56 m, ⑥ 화면). "
@@ -232,7 +246,9 @@ with st.sidebar:
     REC_HCAP = combo_rec(REC_COMBO, {**D, "standard": STD_AS, "DEPTH_M": depth, "DEADLINE_MONTHS": deadline,
                                      "WASH_SHIFTS": 2 if wash_2shift else 1},
                          {**P_DEF, "HAUL_DAY_CAP_T": P_DEF["HAUL_DAY_CAP_SENS_T"]}) if REC["used"]["haul"] else None
-    cap(f"추천: {sizing.text(REC)} (기한 {deadline}개월, 정적 계산 · 보정 ×{REC['margin']:g}"
+    _mo = f"약 {REC['months']:,.0f}개월" if np.isfinite(REC["months"]) else "상한 초과"
+    cap(show=f"추천 {sizing.text(REC)}" + ("" if REC["attainable"] else f" · {_mo}, 기한 불가"),
+        text=f"추천: {sizing.text(REC)} (기한 {deadline}개월, 정적 계산 · 보정 ×{REC['margin']:g}"
         f"{', 가장 늦게 끝나는 공정 ' + sizing.LABEL[REC['binding']] if REC['binding'] else ''}){rec_note(REC)}. "
         f"조합 {' / '.join(f'{k}:{v}' for k, v in REC_COMBO.items())} 기준 · 아래 입력의 기본값. 하루 반출량은 반출 장비 "
         "능력까지만 본다(반출 상한은 출처가 없어 뺌)."
@@ -264,8 +280,6 @@ with st.sidebar:
     bms = basemaps()
     bm_name = st.selectbox("배경 영상", list(bms))
     texture, bm_credit = bms[bm_name]
-    st.divider()
-    cap("농도 지도는 추정 지도예요. 효율·단가·법령 값은 문헌·공식 자료이고, 가정값은 근거 화면에 모아 뒀어요.")
 
 OPTS = {**D, "standard": STD_AS, "DEPTH_M": depth, "DEADLINE_MONTHS": deadline, "WASH_UNITS": wash_units,
         "WASH_SHIFTS": 2 if wash_2shift else 1,
@@ -432,8 +446,7 @@ if page == "⓪ 최적 공정 찾기":
         st.markdown(f'<div class="t-title" style="margin-top:28px">어떤 걸 가장 중요하게 볼까요?</div>'
                     f'<div class="t-sub">고르면 {4 ** len(zcols)}가지 방법을 모두 계산해서 가장 좋은 하나를 골라 드려요'
                     f'{info(f"자동 조건(가정): 기준·기한 달성 확률 {dc.MIN_SUCCESS:.0%} 이상, 공법 4개 모두 사용, 세척 플랜트는 한 현장 동시 가동 문헌 사례 최대 {sizing.plant_max(mp)}기(런던 2010)까지, 굴착·반출·되메움·안정화 조 수는 근거 있는 상한이 없어 기한에 맞춰 계산(입력 최댓값 {dc.MAX_UNITS}조), 정책 점수 가중치 같음. 맞추는 배정이 없으면 가장 높은 달성 확률까지 낮춰 고르고 알려 줍니다.")}</div>'
-                    f'<div class="rows" style="max-width:720px">{rows_html}</div>'
-                    f'<div class="t-hint">위에서 고르고 <b>계산하기</b>를 눌러 주세요 · 1~3분 걸려요</div>',
+                    f'<div class="rows" style="max-width:720px">{rows_html}</div>',
                     unsafe_allow_html=True)
         st.stop()
 
@@ -573,7 +586,7 @@ if page == "⓪ 최적 공정 찾기":
         cmp_["검증"] = cmp_["실적 출처"].map(lambda ids: " · ".join(sorted({(adv.get(i.strip()) or {}).get("verdict", "미검증")
                                                                         for i in ids.split("·")})))
         st.dataframe(cmp_.drop(columns=["실적 출처"]), hide_index=True, use_container_width=True, height=200)
-        st.caption("실적은 기사·논문 값(모두 NEEDS_PRIMARY: 2차 출처만 확인). 매입구역 완료 시점은 출처마다 2019~2020으로 다름.")
+        cap("실적은 기사·논문 값(모두 NEEDS_PRIMARY: 2차 출처만 확인). 매입구역 완료 시점은 출처마다 2019~2020으로 다름.")
     with t3:
         fig = go.Figure()
         for feas, color, name in ((False, "#3a4252", "조건 탈락"), (True, "#34e5a0", "조건 만족")):
@@ -628,7 +641,7 @@ digraph G { rankdir=LR; bgcolor="transparent"; nodesep=0.2; ranksep=0.3;
 
 # ---------------- ① 발주 조건 ----------------
 elif page == "① 발주 조건":
-    st.markdown(ui.question("발주처가 고시한 정화 구역과 물량",
+    st.markdown(ui.heading("발주처가 고시한 정화 구역과 물량",
                             "장항에는 실제 발주 문서가 없어, 비소 농도 지도에서 기준 초과 칸을 농도 단계별 세 구역으로 나눠 "
                             "시연용 발주 조건을 만들었습니다. 지도는 사이드바에서 고릅니다. 실제 사업에서는 이 표를 발주 문서의 "
                             "구역별 물량·농도로 바꿉니다."), unsafe_allow_html=True)
@@ -640,7 +653,7 @@ elif page == "① 발주 조건":
         if IS_MOCK_MAP:
             pts, pt_color, pt_name = samples.assign(label="가상 시료"), [248, 250, 252], "가상 시료 지점"
         else:
-            pts, pt_color, pt_name = measured_points(), [56, 189, 248], "실측: 논문 지점 14점 + 양경 2014 구역 6곳 (위치는 그림에서 읽은 근사)"
+            pts, pt_color, pt_name = measured_points(), [56, 189, 248], "실측 지점 (위치 근사)"
         layers = list(base_layers) + [raster.bitmap(raster.class_image_url(classes, ZONE_RGB), lats, lons, "zones"),
                                       pdk.Layer("ScatterplotLayer", id="samples", data=pts, pickable=not IS_MOCK_MAP,
                                                 get_position=["lon", "lat"], get_radius=9 if not IS_MOCK_MAP else 7,
@@ -663,13 +676,13 @@ elif page == "① 발주 조건":
                             for z in zones])
         st.dataframe(tab, hide_index=True, use_container_width=True)
         cov_txt = ", ".join(f"{k} {v:.1f} ha" for k, v in COVER_OUT.items())
-        cap(("시가지·수면 칸을 물량에서 뺐다" if excl_cover else "물량에 시가지·수면 칸이 들어 있다")
-            + f" (기준 초과 칸 중 {cov_txt}, ESA WorldCover 2021 위성 토지피복). 왼쪽 사이드바에서 바꿀 수 있다.")
+        cov_note = (("시가지·수면 칸을 물량에서 뺐다" if excl_cover else "물량에 시가지·수면 칸이 들어 있다")
+                    + f" (기준 초과 칸 중 {cov_txt}, ESA WorldCover 2021 위성 토지피복). 왼쪽 사이드바에서 바꿀 수 있다. ")
         st.markdown(ui.cards([("합계 물량", f"{total_v:,.0f}", "m³", f"≈ {total_v * D['SOIL_BD']:,.0f} 톤 "
                                                                     f"(용적밀도 {D['SOIL_BD']:g} t/m³)")], cols=1),
                     unsafe_allow_html=True)
         if IS_MOCK_MAP:
-            cap("농도: 가상 시료 80점(굴뚝 거리·북서풍 침적 가정으로 생성, 반경 1.5 km 비소 평균 42.7·최대 169.8 mg/kg인 "
+            cap(cov_note + "농도: 가상 시료 80점(굴뚝 거리·북서풍 침적 가정으로 생성, 반경 1.5 km 비소 평균 42.7·최대 169.8 mg/kg인 "
                 "실제 표토 조사에 보정)을 로그 정규 크리깅으로 이은 예측 중앙값. 지형 DEM(AWS Terrain Tiles)으로 바다를 뺐다. "
                 "구역 경계는 농도 단계로 나눈 것이며 실제 관리 경계가 아니다.")
         else:
@@ -677,14 +690,15 @@ elif page == "① 발주 조건":
             forest_txt = (f"숲 비율(위성 토지피복 © ESA WorldCover project 2021 / Copernicus Sentinel data, CC BY 4.0. "
                           f"숲 100%면 ×{np.exp(pp['JH_GAMMA_FOREST']):.1f})을 더해 "
                           if conc_src == "forest" else "숲 효과 없이 ")
+            src_note = ""
             if conc_src == "sources":
                 sp_ = src_mod.load_params()
-                cap(f"농도: 배출원 여러 곳(굴뚝, 공장 핵심부, 원광 하역·야적장)의 기여를 더한 모형. 굴뚝은 타코마에서 배운 "
+                src_note = (f"농도: 배출원 여러 곳(굴뚝, 공장 핵심부, 원광 하역·야적장)의 기여를 더한 모형. 굴뚝은 타코마에서 배운 "
                     f"거리 감소, 낮은 시설은 거리 척도 {sp_['GROUND_L_M']:.0f} m·감소 지수 {sp_['GROUND_B']:.0f}(후보 15개 중 "
                     "교차검증으로 고름)를 쓰고, 배경·배출원별 세기·숲 계수를 장항 실측 110점에 맞춘 예측 중앙값. 시설 위치는 "
                     "국토지리정보원 국토정보맵 항공사진(1954·1984·1989·2025)에서 굴뚝 기준 방위·거리로 판독한 추정이다. "
-                    "아래 '배출원 모형 비교'를 함께 볼 것. 그 아래 설명은 기본 지도(굴뚝 하나) 기준이다.")
-            cap(f"농도: 타코마 ASARCO 구리제련소 실측 {pp['N_MEASURED']:,.0f}개 구획(+굴착 {pp['N_CENSORED']:,.0f}개는 "
+                    "아래 '배출원 모형 비교'를 함께 볼 것. 그 아래 설명은 기본 지도(굴뚝 하나) 기준이다. ")
+            cap(cov_note + src_note + f"농도: 타코마 ASARCO 구리제련소 실측 {pp['N_MEASURED']:,.0f}개 구획(+굴착 {pp['N_CENSORED']:,.0f}개는 "
                 f"하한)으로 맞춘 감소식 — 굴뚝 거리가 2배면 농도 ×{2 ** pp['DECAY_B']:.2f}, 바람이 잦은 쪽이 조금 높음 — 에 "
                 f"장항 바람(ERA5)을 넣고, {forest_txt}장항 실측 {pp['JH_N']:.0f}점(우상덕 외 2010 8점, 안진성 외 2017 6점, "
                 "양경 외 2014 매입구역 6개 구역 96점)으로 농도 수준을 맞춘 예측 중앙값. 실측 지도가 아니다. "
@@ -738,7 +752,7 @@ elif page == "① 발주 조건":
 
 # ---------------- ② 공법별 기준 달성 ----------------
 elif page == "② 공법별 기준 달성":
-    st.markdown(ui.question("공법마다 기준을 맞출 확률은?",
+    st.markdown(ui.heading("공법마다 기준을 맞출 확률은?",
                             "공법 효율을 문헌의 최소~최대 범위에서 뽑아 구역 칸마다 계산했습니다. 효율 범위 안 어디든 같은 "
                             "가능성으로 본 균등분포는 가정입니다."), unsafe_allow_html=True)
     rng = np.random.default_rng(7)
@@ -768,7 +782,7 @@ elif page == "② 공법별 기준 달성":
             rz = combo_rec({z.zone_id: m}, OPTS)
             row[col] = sizing.text(rz) + rec_note(rz)
         need_rows.append(row)
-    st.markdown(f"**구역 하나를 한 공법으로 기한 {deadline}개월 안에 끝내려면 필요한 장비 (추천 장비 수, 정적 계산)**")
+    st.markdown(f"**기한 {deadline}개월에 필요한 장비 (구역 하나 · 공법 하나)**")
     st.dataframe(pd.DataFrame(need_rows), hide_index=True, use_container_width=True)
     cap(f"물량 ÷ (1기·조 하루 처리량 × 기한 안 평균 작업 가능일) × 보정 {P_DEF['SIZING_MARGIN']:g}배를 올림한 값(lib/sizing.py). "
         "처리 속도는 범위의 중앙값, 작업 가능일은 ⑦ 화면과 같은 달력·장항 30년 일강수. 하루 반출량은 반출 장비 능력까지만 본다"
@@ -816,15 +830,16 @@ elif page == "② 공법별 기준 달성":
         cap("제거량 0.35~5 kg/ha·년: Kohda et al.(2022, 일본 8년 현장) ~ Matzen et al.(2022, 미국 4년 현장), 초록만 "
                    "확인. 해마다 같은 양을 빼낸다고 가정. 한국 노지 월동 생존율 10% 미만(오훈근 외 2007)이라 해마다 다시 "
                    "심어야 하며 그 비용은 빠져 있음.")
-    st.markdown('<div class="tip">안정화(B)는 생물학적접근성 비소를 29~86% 낮추지만(장항 토양 실험, 철 기반) 총농도는 '
-                '그대로입니다. 정화기준은 우려기준이며(토양환경보전법 시행령 제10조), 위해성평가 결과를 정화 수준에 반영하려면 '
-                '사전검증과 사후관리가 필요합니다(법 제15조의5, 위해성평가 지침). 장항 송림숲은 이 절차를 거쳐 12만 8,263 m³에 '
-                '안정화·복토·식생을 적용했습니다(한국환경공단 2017). 석탄재+탄산칼슘 같은 알칼리 개량제는 장항 토양에서 '
-                '오히려 +138~+375% 늘린 사례가 있습니다(안진성 외 2017).</div>', unsafe_allow_html=True)
+    note("안정화(B)는 총농도를 줄이지 않아요 · 위해성평가 승인이 있어야 기준 달성",
+         "안정화(B)는 생물학적접근성 비소를 29~86% 낮추지만(장항 토양 실험, 철 기반) 총농도는 "
+         "그대로입니다. 정화기준은 우려기준이며(토양환경보전법 시행령 제10조), 위해성평가 결과를 정화 수준에 반영하려면 "
+         "사전검증과 사후관리가 필요합니다(법 제15조의5, 위해성평가 지침). 장항 송림숲은 이 절차를 거쳐 12만 8,263 m³에 "
+         "안정화·복토·식생을 적용했습니다(한국환경공단 2017). 석탄재+탄산칼슘 같은 알칼리 개량제는 장항 토양에서 "
+         "오히려 +138~+375% 늘린 사례가 있습니다(안진성 외 2017).", tone="info")
 
 # ---------------- ③ 조합 비교 ----------------
 elif page == "③ 조합 비교":
-    st.markdown(ui.question("구역별 공법 조합 전체 비교",
+    st.markdown(ui.heading("구역별 공법 조합 전체 비교",
                             f"세 구역에 공법 네 개(D·F·C·B)를 배정하는 {4 ** len(zones)}가지 조합을 모두 계산했습니다. "
                             "점 하나가 조합 하나입니다. 왼쪽 위(싸고 확실한)로 갈수록 좋은 조합입니다."),
                 unsafe_allow_html=True)
@@ -841,7 +856,7 @@ elif page == "③ 조합 비교":
                                hovertemplate="%{text}<br>원가 %{x:,.0f}억<br>달성 %{y:.0%}<extra></extra>"))
     # 축 제목은 좁은 칸에서 눈금 글자와 겹치므로 제목 줄에 뜻을 담는다
     fig.update_layout(height=192, margin=dict(l=48, r=12, t=38, b=34),
-                      title=dict(text="가로: 원가 중앙값(억 원, 기한 대비 공기 차이 간접비 포함) · 세로: 기준·기한 달성 확률",
+                      title=dict(text="가로: 원가 중앙값(억 원) · 세로: 기준·기한 달성 확률",
                                  font=dict(size=13)),
                       xaxis_title=None, yaxis_title=None,
                       yaxis=dict(tickformat=".0%", range=[-0.03, 1.05]))
@@ -851,7 +866,7 @@ elif page == "③ 조합 비교":
                                       "공기 중앙값(개월)", "기한 준수 확률", "기준·기한 달성 확률", loss_col]].copy()
     show["추천 장비로 기한"] = [("가능" if ok else f"불가 · 약 {mo:,.0f}개월" if np.isfinite(mo) else "불가")
                          for ok, mo in zip(best["추천 장비로 기한 가능"], best["추천 장비로 정적 공기(개월)"])]
-    st.markdown('<div class="sec-h">달성 확률이 높고 원가가 낮은 상위 조합 (조합마다 그 조합의 추천 장비 수로 계산)</div>',
+    st.markdown('<div class="sec-h">상위 조합</div>',
                 unsafe_allow_html=True)
     st.dataframe(show.style.format({**{c: "{:,.0f}" for c in show.columns if "(억)" in c},
                                     **{c: (lambda v: "–" if v == 0 else f"{int(v)}") for c in rec_cols},
@@ -869,9 +884,8 @@ elif page == "③ 조합 비교":
         "고른 횟수와 장비 수로 다시 계산한다.")
     st.session_state["best_combo"] = {z: best.iloc[0][z] for z in ZMAP if z in best.columns}
 
-    st.markdown('<div class="sec-h" style="margin-top:6px">상위 조합을 하루 단위 공정으로 다시 계산</div>',
-                unsafe_allow_html=True)
-    if st.toggle("상위 5개 조합을 ⑦ 공정 시뮬레이션으로 다시 계산 (처음 한 번 10초 안팎)", value=False, key="dyn_top5"):
+    if st.toggle("상위 5개 조합을 하루 단위로 다시 계산", value=False, key="dyn_top5",
+                 help="⑦ 공정 시뮬레이션으로 다시 계산합니다 (처음 한 번 10초 안팎)"):
         rows = []
         for _, r in best.head(5).iterrows():
             combo_r = {z: r[z] for z in ZMAP if z in best.columns}
@@ -902,8 +916,7 @@ elif page == "③ 조합 비교":
 
 # ---------------- ④ 원가·공기·입찰가 ----------------
 elif page == "④ 원가·공기·입찰가":
-    st.markdown('<div class="sec-h">구역마다 공법을 고르면 원가·공기와 입찰가별 손실 확률을 보여줘요</div>',
-                unsafe_allow_html=True)
+    st.markdown('<div class="sec-h">구역별 공법</div>', unsafe_allow_html=True)
     default = st.session_state.get("best_combo") or {z.zone_id: "D" for z in ACTIVE}
     cols = st.columns(len(ACTIVE) + 1)
     combo = {}
@@ -915,15 +928,15 @@ elif page == "④ 원가·공기·입찰가":
     s = est.summarize(sim, OPTS, loss_target)
     mode = cols[-1].radio("계산 방법", ["static", "dynamic"], horizontal=True, key="cost_mode",
                           label_visibility="collapsed",
-                    format_func={"static": f"정적 (물량 ÷ 속도, {n_mc:,}회)",
-                                 "dynamic": "동적 (⑦ 공정 시뮬레이션, 300회)"}.get,
-                    help="동적은 날씨·공휴일·용량·장비 공유·검증·재처리를 넣어 하루씩 계산한 준공 시점과 원가로 지체상금과 "
-                         "손실 확률을 계산한다. 공정 계수는 ⑥ 화면의 기본값")
+                    format_func={"static": "정적", "dynamic": "동적"}.get,
+                    help=f"정적 = 물량 ÷ 속도({n_mc:,}회). 동적 = ⑦ 공정 시뮬레이션 300회: 날씨·공휴일·용량·장비 공유·"
+                         "검증·재처리를 넣어 하루씩 계산한 준공 시점과 원가로 지체상금과 손실 확률을 계산한다. "
+                         "공정 계수는 ⑥ 화면의 기본값")
     dy = None
     if mode == "dynamic":
         dy = dyn_summary(tuple(sorted(combo.items())), tuple(sorted(OPTS.items())), conc_src, depth, 300)
         if dy is None:
-            st.warning("동적 계산할 블록이 없어 정적 계산을 씁니다.")
+            note("동적 계산할 블록이 없어 정적 계산을 씁니다")
             mode = "static"
     if mode == "dynamic":
         use_cost, use_late = dy["cost"], dy["late_months"]
@@ -941,8 +954,9 @@ elif page == "④ 원가·공기·입찰가":
              f"동적 공기·원가 · 정적이면 {s[f'손실 {loss_target:.0%} 입찰가(억)']:,.0f}억"),
         ]), unsafe_allow_html=True)
         if dy["unfinished"] > 0:
-            st.warning(f"{dy['unfinished']:.0%}의 회차가 시뮬레이션 상한 안에 끝나지 않아 지체상금을 상한(계약금액의 30%)까지 "
-                       "매겼습니다.")
+            note(f"{pct_txt(dy['unfinished'])}의 회차가 상한 안에 못 끝남",
+                 f"{pct_txt(dy['unfinished'])}의 회차가 시뮬레이션 상한 안에 끝나지 않아 지체상금을 상한(계약금액의 30%)까지 "
+                 "매겼습니다.")
     else:
         use_cost, use_late = sim["cost"], sim["late"]
         bid_ref = s[f"손실 {loss_target:.0%} 입찰가(억)"] * 1e8
@@ -1043,7 +1057,7 @@ elif page == "④ 원가·공기·입찰가":
 
     # ---------------- ⑤ 공사 중 유출수 (제안서 부가) ----------------
 elif page == "⑤ 공사 중 유출수":
-    st.markdown(ui.question("공사 중 이 지점에서 물이 새면 어디로 갈까? (제안서 부가 자료)",
+    st.markdown(ui.heading("공사 중 이 지점에서 물이 새면 어디로 갈까? (제안서 부가 자료)",
                             "지도를 클릭하면 실제 지형(DEM)을 따라 가장 가파른 아래쪽으로 물길을 잇습니다. 다른 업체와 "
                             "차별화할 2차 오염 대비책 자료입니다."), unsafe_allow_html=True)
 
@@ -1098,7 +1112,7 @@ elif page == "⑤ 공사 중 유출수":
 
 # ---------------- ⑥ 근거·가정 ----------------
 elif page == "⑥ 근거·가정":
-    st.markdown(ui.question("이 화면의 숫자는 어디서 왔나?",
+    st.markdown(ui.heading("이 화면의 숫자는 어디서 왔나?",
                             "모든 계수를 출처 확인(sourced)과 가정(assumption)으로 나눴습니다. 자세한 출처·인용·한계는 "
                             "docs/DATA_PROVENANCE.md에 있습니다."), unsafe_allow_html=True)
     buf = io.StringIO()
@@ -1117,10 +1131,10 @@ elif page == "⑥ 근거·가정":
                                       "수치 검증 기록", "깊이·원가·감쇠식 근거"])
     with t6:
         st.dataframe(ps.load_table(), hide_index=True, use_container_width=True, height=124)
-        st.markdown("**에너지·탄소·전기요금 계수** (`data/v2/energy_params.csv`, 요금표 `energy_tariff.csv`)")
+        st.markdown("**에너지·탄소·전기요금 계수**")
         st.dataframe(en_mod.load_table(), hide_index=True, use_container_width=True, height=110)
         st.dataframe(en_mod.load_tariff(), hide_index=True, use_container_width=True, height=96)
-        st.markdown("**장비 시간 비용 계수** (`data/v2/fleet_params.csv`)")
+        st.markdown("**장비 시간 비용 계수**")
         st.dataframe(fleet_mod.load_table(), hide_index=True, use_container_width=True, height=110)
         cap("⑦ 화면의 계수. 일강수는 Open-Meteo 과거 기상 API(ERA5 재분석, CC BY 4.0) 장항 1995~2024년 "
             "(data/v2/rain_daily_janghang.csv, scripts/fetch_weather.py).")
@@ -1142,7 +1156,7 @@ elif page == "⑥ 근거·가정":
     with t7:
         with st.expander("정화 깊이 · 원가 차액 · 하루 반출 상한 · 세척 불합격토의 근거"):
             dref = est.depth_references()
-            st.markdown("**정화 깊이 기본값 = 장항 공식 오염토량 ÷ 오염면적** (`data/v2/depth_references.csv`, 코드 계산)")
+            st.markdown("**정화 깊이 = 오염토량 ÷ 오염면적**")
             st.dataframe(dref[["label", "area_m2", "soil_m3", "depth_m", "source_id"]]
                          .rename(columns={"label": "구분", "area_m2": "오염면적 (m²)", "soil_m3": "오염토량 (m³)",
                                           "depth_m": "토량 ÷ 면적 (m)"})
@@ -1208,7 +1222,7 @@ elif page == "⑥ 근거·가정":
                          column_config={"원문": st.column_config.LinkColumn("원문"),
                                         "제목": st.column_config.TextColumn("제목", width="medium")})
             fc = pd.read_csv(est.DATA / "decay_form_compare.csv")
-            st.markdown("**감쇠식 비교** (`data/v2/decay_form_compare.csv`, `scripts/compare_decay_forms.py`)")
+            st.markdown("**감쇠식 비교**")
             st.dataframe(fc[["label", "tacoma_d_aic", "jh_cv_rmse_forest", "auc2012_forest", "median_100m", "median_300m",
                              "median_500m"]]
                          .rename(columns={"label": "식", "tacoma_d_aic": "타코마 ΔAIC (0 = 최선)",
@@ -1285,7 +1299,7 @@ elif page == "⑦ 공정 시뮬레이션":
         batch_sd = c.slider("세척률 배치 흔들림 (%p)", 0, 15, int(PP["WASH_BATCH_SD"]),
                             help="회차마다 뽑은 현장 평균 세척률 주위로 날마다 흔들리는 크기(표준편차). 근거 없는 가정")
         n_runs = d.select_slider("반복 횟수", [100, 300, 500], value=int(PP["SIM_RUNS"]))
-        st.markdown("**안정화(B) 구역이 있을 때만 쓰는 값 (가정)**")
+        st.markdown("**안정화(B)**")
         a, b, c, d = st.columns(4)
         cure = a.number_input("양생 기간 (일)", 0, 180, int(PP["STAB_CURE_DAYS"]),
                               help=f"섞은 뒤 시료를 뜰 때까지. 시험 결과까지 {PP['STAB_TEST_DAYS']:g}일이 더 걸린다고 가정")
@@ -1297,9 +1311,9 @@ elif page == "⑦ 공정 시뮬레이션":
         retry = d.number_input("재처리 최대 횟수", 0, 5, int(PP["STAB_MAX_RETRY"]),
                                help="불합격 블록을 다시 섞는 횟수 한도(같은 단가). 넘기면 아래 설정에 따라 굴착·반출로 바꾸거나 "
                                     "'다른 공법 필요'로 센다")
-        to_disp = st.toggle("재처리 한도를 넘긴 안정화 블록은 굴착·반출로 바꾸기 (세척·반출 공법 흙을 다 처리한 뒤, 가정)",
-                            value=bool(PP["STAB_FAIL_TO_DISP"]))
-        st.markdown("**식물정화(C) 구역이 있을 때만 쓰는 값 (가정)**")
+        to_disp = st.toggle("한도 넘긴 블록은 굴착·반출로", value=bool(PP["STAB_FAIL_TO_DISP"]),
+                            help="재처리 한도를 넘긴 안정화 블록은 세척·반출 공법 흙을 다 처리한 뒤 굴착·반출로 바꾼다 (가정)")
+        st.markdown("**식물정화(C)**")
         a, b, c = st.columns(3)
         ps_, pe_ = int(PP["PHYTO_PLANT_START"]), int(PP["PHYTO_PLANT_END"])
         crew = a.number_input("식재 인원 (명)", 1, 5000, int(PP["PHYTO_CREW"]), 1,
@@ -1315,8 +1329,8 @@ elif page == "⑦ 공정 시뮬레이션":
         bf_units = a.number_input("되메움·다짐 조 수", 1, 30, rec2["backfill"],
                                   help=f"1조 하루 {PP['BACKFILL_M3_DAY']:g} m³ (표준품셈 3-4-7 대형장비). 정화가 끝난 블록이 끝난 "
                                        "순서대로 줄을 선다. 조 수는 가정. 기본값은 이 조합의 추천 장비 수(정적 계산)")
-        cold_on = b.toggle(f"한파 중단 (일최저기온 {PP['COLD_STOP_C']:g}°C 이하인 날 모든 작업 중단, 공동주택 가이드라인 토목 기준)",
-                           value=bool(PP["COLD_STOP_ON"]))
+        cold_on = b.toggle("한파 중단", value=bool(PP["COLD_STOP_ON"]),
+                           help=f"일최저기온 {PP['COLD_STOP_C']:g}°C 이하인 날 모든 작업 중단 (공동주택 가이드라인 토목 기준)")
         st.form_submit_button("계산", type="primary")
     pv = {**PP, "START_MONTH": start_month, "EXC_UNITS": exc_units, "STOCKPILE_CAP_M3": stock_cap,
           "QUEUE_CAP_M3": queue_cap, "RAIN_STOP_MM": rain_mm, "WASH_BATCH_SD": batch_sd,
@@ -1327,7 +1341,7 @@ elif page == "⑦ 공정 시뮬레이션":
     res = process_run(tuple(sorted(combo.items())), order, tuple(sorted(pv.items())), tuple(sorted(OPTS.items())),
                       n_runs, conc_src, depth)
     if res is None:
-        st.warning("처리할 구역이 없습니다.")
+        note("처리할 구역이 없습니다")
         st.stop()
     units = res["units"]
     mo = res["months"]
@@ -1361,8 +1375,9 @@ elif page == "⑦ 공정 시뮬레이션":
                                                                           else " 켜짐")),
         ]), unsafe_allow_html=True)
         if not OPTS["RISK_BASED_OK"]:
-            st.warning("위해성평가 기반 정화목표 승인이 꺼져 있습니다. 이 화면은 안정화 블록이 검증 시험을 통과하면 '정화 완료'로 "
-                       "그리지만, 총농도는 그대로라 토양오염우려기준으로는 미달입니다(③·④ 화면의 기준 달성 확률과 같은 판단).")
+            note("위해성 승인 꺼짐 · 안정화 구역은 총농도 기준 미달",
+                 "위해성평가 기반 정화목표 승인이 꺼져 있습니다. 이 화면은 안정화 블록이 검증 시험을 통과하면 '정화 완료'로 "
+                 "그리지만, 총농도는 그대로라 토양오염우려기준으로는 미달입니다(③·④ 화면의 기준 달성 확률과 같은 판단).")
     isc = units.method == "C"
     if isc.any():
         a_c = units.area_ha[isc]
@@ -1380,12 +1395,14 @@ elif page == "⑦ 공정 시뮬레이션":
             ("다시 심은 면적 (누계 중앙값)", f"{np.median(res['replant_ha']):,.0f}", "ha",
              "다시 심는 비용은 단가에 없어 원가에 넣지 않음" if replant else "월동 시설 가정 (다시 심지 않음)"),
         ]), unsafe_allow_html=True)
-        st.info("식물정화는 블록에서 가장 진한 칸이 기준까지 내려가야 끝납니다. 고사리 제거량(0.35~5 kg/ha·년)이 작아 수십 년 "
-                "이상 걸리는 블록이 많고, 식재 조가 봄 식재 기간 안에 다 못 심으면 늦게 심은 블록은 그해 덜 자라거나 건너뜁니다. "
-                "식물정화 블록이 하나라도 시뮬레이션 상한(15년) 안에 끝나지 않으면 준공 시점은 '상한 초과'로 나옵니다.")
+        note("식물정화는 수십 년 이상 걸리는 블록이 많아요",
+             "식물정화는 블록에서 가장 진한 칸이 기준까지 내려가야 끝납니다. 고사리 제거량(0.35~5 kg/ha·년)이 작아 수십 년 "
+             "이상 걸리는 블록이 많고, 식재 조가 봄 식재 기간 안에 다 못 심으면 늦게 심은 블록은 그해 덜 자라거나 건너뜁니다. "
+             "식물정화 블록이 하나라도 시뮬레이션 상한(15년) 안에 끝나지 않으면 준공 시점은 '상한 초과'로 나옵니다.", tone="info")
     if unfinished > 0:
-        st.warning(f"{unfinished:.0%}의 회차가 시뮬레이션 상한({PP['MAX_YEARS']:g}년) 안에 끝나지 않았습니다. "
-                   "장비를 늘리거나 용량 한계를 풀어 보세요" + (" (식물정화 구역이 있으면 대개 그 구역 때문입니다)." if isc.any() else "."))
+        note(f"{pct_txt(unfinished)}의 회차가 {PP['MAX_YEARS']:g}년 안에 못 끝남",
+             f"{pct_txt(unfinished)}의 회차가 시뮬레이션 상한({PP['MAX_YEARS']:g}년) 안에 끝나지 않았습니다. "
+             "장비를 늘리거나 용량 한계를 풀어 보세요" + (" (식물정화 구역이 있으면 대개 그 구역 때문입니다)." if isc.any() else "."))
 
     t0, t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs(["🎬 3D 타임랩스", "진행 지도", "면적 곡선", "준공 시점 분포", "병목",
                                                   "기성(사업비)·지체상금", "정적 대 동적", "에너지·탄소", "장비 계획 최적화"])
@@ -1530,7 +1547,7 @@ elif page == "⑦ 공정 시뮬레이션":
                                    "중앙값(억)": np.median(yearly, axis=0) / 1e8,
                                    "P90(억)": np.quantile(yearly, .9, axis=0) / 1e8})[keep].round(0),
                      hide_index=True, use_container_width=True)
-        st.markdown("**지체상금과 계획 차액 (계약금액을 넣으면 손실 확률을 계산)**")
+        st.markdown("**지체상금·손실 확률**")
         bid_eok = st.number_input("계약금액 (억 원)", 1, 1000000, int(round(np.median(static["cost"]) / 1e8 * 1.1)),
                                   help="기본값은 정적 원가 중앙값 × 1.1 (임의 시작값). ④ 화면의 입찰가와 같은 뜻")
         bid_won = bid_eok * 1e8
@@ -1582,9 +1599,8 @@ elif page == "⑦ 공정 시뮬레이션":
                                     "정적": round(float(np.median(static["cost"])) / 1e8),
                                     "동적": round(float(np.median(res["cost"])) / 1e8)}]),
                      hide_index=True, use_container_width=True)
-        st.markdown("""
-**두 계산이 다른 이유**
-
+        with st.expander("두 계산이 다른 이유"):
+            st.markdown("""
 | 항목 | 정적 계산 (②~④ 화면) | 동적 계산 (이 화면) |
 | --- | --- | --- |
 | 시간 | 물량 ÷ 처리 속도 (한 달 = 평균 작업일) | 하루씩: 요일·공휴일·장항 일강수 30년 중 한 해씩 |
@@ -1623,7 +1639,7 @@ elif page == "⑦ 공정 시뮬레이션":
                           legend=dict(orientation="h", y=-0.3))
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
         pr = en["price_per_kwh"]
-        st.markdown("**이 장비 계획 때문에 생기는 비용 차액 (일반관리비 포함 중앙값, 정부 입찰·계약 집행기준 제73조·제76조)**")
+        st.markdown("**장비 계획에 따른 비용 차액**")
         st.dataframe(pd.DataFrame([
             {"항목": f"공기 차이 간접비 ((준공 − 기한 {deadline}개월) × 간접노무비, 제73조①)", "억 원": med(tcost["sched"]) / 1e8},
             {"항목": "장비 유휴비 (날씨가 아니라 공정 때문에 논 작업일, 제73조⑤)", "억 원": med(tcost["idle"]) / 1e8},
@@ -1633,8 +1649,8 @@ elif page == "⑦ 공정 시뮬레이션":
             "128,263 m³ = 기존 공법 사업비 302억 원, 한국환경공단 2017; FRTR RACER 단가는 마크업 포함). 계획끼리는 차액만 본다: "
             "공기 차이 간접비 = (준공 − 기한) × 간접노무 인원 × 월 임금(인원·임금 가정, 기한을 단가의 기준 공기로 본 것도 가정), "
             "보유장비 유휴비 = 장비가격 × 시간당 장비손료계수 × 연간표준가동시간 ÷ 365 × 유휴일 × 1/2(표준품셈 8-3 계수), 세척 "
-            "플랜트는 임대료(가정). 비로 쉰 날은 유휴일에서 뺀다.")
-        cap(f"전력 = 세척 t × {en_mod.load_params()['WASH_KWH_T']:g} kWh/t(김도형 외 2014, 세척 + 세척수 처리, 15 m³/h급 사례). "
+            "플랜트는 임대료(가정). 비로 쉰 날은 유휴일에서 뺀다. "
+            f"전력 = 세척 t × {en_mod.load_params()['WASH_KWH_T']:g} kWh/t(김도형 외 2014, 세척 + 세척수 처리, 15 m³/h급 사례). "
             f"요금 = 한전 산업용(을) 고압A 선택Ⅱ(2026-04-16 시행) 계절·시간대 단가를 운전 시각에 고르게 나눈 값(평균 원/kWh: 여름 "
             f"{pr['summer']:.0f}·봄가을 {pr['spring_fall']:.0f}·겨울 {pr['winter']:.0f}) + 연료비조정·기후환경 14원/kWh(가정), "
             "기본요금은 계약전력(평균 부하) × 8,320원/kW·월. 2교대 시각은 17~01시라 여름·봄·가을 최대부하(15~21시)를 일부 지난다. "
@@ -1642,7 +1658,7 @@ elif page == "⑦ 공정 시뮬레이션":
             "편도 거리는 가정). 탄소 = 경유 2.616 kgCO₂/L(IPCC 2006) + 전력 0.4173 tCO₂eq/MWh(2023 국가 계수). 시간 비용의 "
             "근거와 가정은 ⑥ 화면·docs/DATA_PROVENANCE.md 7.4절.")
     with t8:
-        st.markdown("**장비를 몇 대로 하면 가장 싸고 빨리 끝나나 (시뮬레이션 기반 최적화)**")
+        st.markdown("**장비 수 최적화**")
         with st.form("opt_form"):
             a, b, c = st.columns(3)
             target = a.slider("기한 안 준공 확률 목표", 0.5, 0.95, 0.8, 0.05)
@@ -1656,12 +1672,13 @@ elif page == "⑦ 공정 시뮬레이션":
         if go_opt:
             st.session_state["opt_key"] = key
         if st.session_state.get("opt_key") != key:
-            st.info("지금 계획(사이드바·위 공정 계획, 기본값은 추천 장비 수)에서 출발해 장비를 하나씩 늘려 보며 계산합니다. "
-                    "'최적화 실행'을 누르세요.")
+            note("'최적화 실행'을 누르세요",
+                 "지금 계획(사이드바·위 공정 계획, 기본값은 추천 장비 수)에서 출발해 장비를 하나씩 늘려 보며 계산합니다.",
+                 tone="info")
         else:
             out = opt_run(*key)
             if not out:
-                st.warning("계산할 블록이 없습니다.")
+                note("계산할 블록이 없습니다")
             else:
                 rec = out["recommended"]
                 has_b = bool((units.method == "B").any())
@@ -1678,10 +1695,11 @@ elif page == "⑦ 공정 시뮬레이션":
                     ("탄소", f"{rec['co2_p50']:,.0f}", "tCO₂", f"전력 {rec['mwh_p50']:,.0f} MWh"),
                 ]), unsafe_allow_html=True)
                 if not out["target_met"]:
-                    st.warning(f"장비를 늘려도 기한 {deadline}개월 안 준공 확률 {target:.0%}를 맞추는 계획이 없습니다. 이 장비 범위"
-                               f"(세척 플랜트는 문헌 사례 최대 {sizing.plant_max(mp)}기, 나머지는 조마다 최대 "
-                               f"{opt_mod.MAX_UNITS})에서 가장 빠른 계획의 P80은 "
-                               f"{rec['months_p80']:,.0f}개월입니다.")
+                    note(f"장비를 늘려도 기한 {deadline}개월 목표({target:.0%})를 못 맞춰요",
+                         f"장비를 늘려도 기한 {deadline}개월 안 준공 확률 {target:.0%}를 맞추는 계획이 없습니다. 이 장비 범위"
+                         f"(세척 플랜트는 문헌 사례 최대 {sizing.plant_max(mp)}기, 나머지는 조마다 최대 "
+                         f"{opt_mod.MAX_UNITS})에서 가장 빠른 계획의 P80은 "
+                         f"{rec['months_p80']:,.0f}개월입니다.")
                 allp, front, path = out["all"], out["front"], out["path"]
                 fig = go.Figure()
                 fig.add_trace(go.Scatter(x=allp["cost_p50"] / 1e8, y=allp["months_p80"], mode="markers", name="계산한 계획",
@@ -1705,7 +1723,7 @@ elif page == "⑦ 공정 시뮬레이션":
                                       "총비용(억)": (path["cost_p50"] / 1e8).round(0),
                                       "계획 차액(억)": (path["extra_p50"] / 1e8).round(0),
                                       "탄소(t)": path["co2_p50"].round(0)})
-                st.markdown("**병목 따라가기: 걸음마다 늘린 장비가 그때의 병목**")
+                st.markdown("**걸음마다 늘린 장비 (= 그때의 병목)**")
                 st.dataframe(show[["step", "changed", "계획", "준공 P80(개월)", "기한 안 준공", "총비용(억)", "계획 차액(억)",
                                    "탄소(t)"]].rename(columns={"step": "걸음", "changed": "늘린 장비"}),
                              hide_index=True, use_container_width=True)
@@ -1715,7 +1733,7 @@ elif page == "⑦ 공정 시뮬레이션":
                     "유휴비 제73조⑤, 일반관리비 제76조) + 지체상금. 단가에 든 반입·현장 관리비는 다시 더하지 않아, 장비를 늘리는 비용은 "
                     "유휴비로만 나타난다. 세척 플랜트 임대료, 간접노무 인원·임금, 반출 거리는 근거가 약한 가정이라 추천 계획이 바뀔 수 있다. "
                     "추천 계획을 쓰려면 사이드바와 위 공정 계획의 장비 수를 바꾸고 '계산'을 누른다.")
-    st.markdown(f'<div class="tip" title="{TIP_PROC}">근거를 찾은 값과 가정값은 근거 화면의 "공정 시뮬레이션 계수" 탭에 모아 뒀어요 (마우스를 올리면 요약)</div>', unsafe_allow_html=True)
+    cap(TIP_PROC + " 자세한 값은 근거 화면의 '공정 시뮬레이션 계수' 탭.", show="근거값·가정값 요약")
 
 # ---------------- ⑧ 금속 재순환 ----------------
 elif page == "⑧ 금속 재순환":
