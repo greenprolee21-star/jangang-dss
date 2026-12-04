@@ -394,12 +394,12 @@ page = PAGES[NAV.index(option_menu(None, NAV,
                    icons=["bullseye", "clipboard-data", "eyedropper", "diagram-3", "cash-coin", "droplet-half", "shield-check",
                           "calendar-range", "recycle", "heart-pulse"],
                    orientation="horizontal", default_index=start_page, key="nav2",
-                   styles={"container": {"padding": "5px", "background-color": "#141822", "border-radius": "14px", "border": "1px solid rgba(255,255,255,.07)"},
+                   styles={"container": {"padding": "5px", "background-color": "#FFFFFF", "border-radius": "14px", "border": "1px solid rgba(0,23,51,.08)"},
                            "icon": {"font-size": "14px"},
-                           "nav-link": {"font-size": "12px", "font-weight": "700", "color": "#64708a", "padding": "7px 2px",
-                                        "border-radius": "10px", "margin": "0 2px", "--hover-color": "#1a1f2b",
+                           "nav-link": {"font-size": "12px", "font-weight": "700", "color": "#8B95A1", "padding": "7px 2px",
+                                        "border-radius": "10px", "margin": "0 2px", "--hover-color": "#F2F4F6",
                                         "white-space": "nowrap"},
-                           "nav-link-selected": {"background": "rgba(52,229,160,.12)", "color": "#34e5a0"}}))]
+                           "nav-link-selected": {"background": "#E8F3FF", "color": "#3182F6"}}))]
 # ---------------- 머리 (⓪ 한 화면 대시보드에서는 숨김) ----------------
 if page not in (PAGES[0], PAGES[8], PAGES[9]):
     # 한 화면에 들어가게, 큰 배너 대신 한 줄짜리 머리 띠를 쓴다
@@ -450,11 +450,11 @@ if page == "⓪ 최적 공정 찾기":
         q_run = st.query_params.get("run")          # ?run=cost|time|policy 이면 그 모드로 바로 실행 (발표·공유용)
         picked = option_menu(None, labels, icons=["", "", ""], orientation="horizontal", key="mode3",
                              default_index=MODE_KEYS.index(q_run) if q_run in MODE_KEYS else 0,
-                             styles={"container": {"padding": "5px", "background-color": "#141822", "border-radius": "14px", "border": "1px solid rgba(255,255,255,.07)"},
+                             styles={"container": {"padding": "5px", "background-color": "#FFFFFF", "border-radius": "14px", "border": "1px solid rgba(0,23,51,.08)"},
                                      "icon": {"display": "none"},
                                      "nav-link": {"font-size": "15px", "font-weight": "700", "padding": "8px 0",
-                                                  "color": "#64708a", "border-radius": "10px", "--hover-color": "#1a1f2b"},
-                                     "nav-link-selected": {"background": "rgba(52,229,160,.12)", "color": "#34e5a0"}})
+                                                  "color": "#8B95A1", "border-radius": "10px", "--hover-color": "#F2F4F6"},
+                                     "nav-link-selected": {"background": "#E8F3FF", "color": "#3182F6"}})
     mode = MODE_KEYS[labels.index(picked)]
     M = dc.MODES[mode]
     zcols = [z.zone_id for z in ACTIVE]
@@ -617,7 +617,7 @@ if page == "⓪ 최적 공정 찾기":
         cap("실적은 기사·논문 값(모두 NEEDS_PRIMARY: 2차 출처만 확인). 매입구역 완료 시점은 출처마다 2019~2020으로 다름.")
     with t3:
         fig = go.Figure()
-        for feas, color, name in ((False, "#3a4252", "조건 탈락"), (True, "#34e5a0", "조건 만족")):
+        for feas, color, name in ((False, "#D1D6DB", "조건 탈락"), (True, "#3182F6", "조건 만족")):
             sub = ranked[ranked["feasible"] == feas]
             fig.add_trace(go.Scatter(x=sub["cost_p50"] / 1e8, y=sub["months_p90"].clip(upper=deadline * 20), mode="markers",
                                      name=name, marker=dict(color=color, size=6 + 12 * sub["success"], opacity=.9),
@@ -625,7 +625,7 @@ if page == "⓪ 최적 공정 찾기":
                                                                      "<extra></extra>"))
         r1 = ranked.iloc[0]
         fig.add_trace(go.Scatter(x=[r1["cost_p50"] / 1e8], y=[min(r1["months_p90"], deadline * 20)], mode="markers",
-                                 name="1단계 1위", marker=dict(symbol="star", size=20, color="#fbbf24")))
+                                 name="1단계 1위", marker=dict(symbol="star", size=20, color="#F59F00")))
         fig.add_shape(type="line", xref="paper", x0=0, x1=1, y0=deadline, y1=deadline, line=dict(color="#fb7185", dash="dash"))
         ylo = max(float(ranked["months_p90"].min()) * 0.7, 0.5)
         fig.update_layout(height=BOX, yaxis=dict(type="log", range=[np.log10(ylo), np.log10(deadline * 20 * 1.4)],
@@ -848,7 +848,7 @@ elif page == "② 공법별 기준 달성":
             color = ZCOLOR[z.zone_id]
             fig.add_trace(go.Box(x=yrs_by_zone[z.zone_id], name=z.name.split(" · ")[0], marker_color=color,
                                  boxpoints=False))
-        fig.add_vline(x=deadline / 12, line=dict(color="#94a3b8", dash="dash"),
+        fig.add_vline(x=deadline / 12, line=dict(color="#8B95A1", dash="dash"),
                       annotation_text=f"기한 {deadline / 12:.1f}년")
         fig.update_layout(height=190, margin=dict(l=46, r=12, t=40, b=36),
                           title=dict(text="고사리 식물정화로 기준에 닿는 햇수 (년 · 로그 눈금)", font=dict(size=14)),
@@ -1000,10 +1000,10 @@ elif page == "④ 원가·공기·입찰가":
         c1, c2 = st.columns([1.25, 1])
         with c1:
             refs = cost_refs()
-            fig = go.Figure(go.Histogram(x=use_cost / 1e8, nbinsx=50, marker_color="#34e5a0", opacity=.85,
+            fig = go.Figure(go.Histogram(x=use_cost / 1e8, nbinsx=50, marker_color="#3182F6", opacity=.85,
                                          name="원가 분포"))
             ref_rows = []
-            for rr, color in zip(refs.itertuples(), ["#fbbf24", "#a78bfa", "#f472b6", "#60a5fa"]):
+            for rr, color in zip(refs.itertuples(), ["#F59F00", "#a78bfa", "#f472b6", "#60a5fa"]):
                 unit = rr.unit_krw_per_m3 if pd.notna(rr.unit_krw_per_m3) else \
                     rr.amount_100m_krw * 1e8 / (rr.soil_m3 + (0 if pd.isna(rr.waste_m3) else rr.waste_m3))
                 amount = unit * total_v / 1e8          # 사례 단가는 사업비·계약·설계 단가라 관리비를 다시 곱하지 않는다
@@ -1027,7 +1027,7 @@ elif page == "④ 원가·공기·입찰가":
             gm = {METHOD_NAMES[k]: float(np.median(v)) for k, v in sim["groups"].items() if np.any(v)}
             fig = go.Figure(go.Bar(x=list(gm.values()), y=list(gm.keys()), orientation="h", marker_color="#a78bfa",
                                    text=[f"{v:,.1f}개월" for v in gm.values()], textposition="inside",
-                                   insidetextanchor="end", textfont=dict(color="#0b0e14", size=12)))
+                                   insidetextanchor="end", textfont=dict(color="#FFFFFF", size=12)))
             fig.add_vline(x=deadline - OPTS["MOBILIZATION_MONTHS"], line=dict(color="#f87171", dash="dash"),
                           annotation_text="기한", annotation_position="bottom right",
                           annotation_font=dict(size=11, color="#f87171"))
@@ -1055,7 +1055,7 @@ elif page == "④ 원가·공기·입찰가":
                                  line=dict(color="#f87171", width=3)))
         fig.add_trace(go.Scatter(x=[b / 1e8 for b, _, _ in cv], y=[m / 1e8 for _, _, m in cv], name="기대 이익(억)",
                                  yaxis="y2", line=dict(color="#2dd4bf", width=2, dash="dot")))
-        fig.add_vline(x=bid_in, line=dict(color="#e2e8f0", dash="dash"))
+        fig.add_vline(x=bid_in, line=dict(color="#4E5968", dash="dash"))
         # 축 제목은 좁은 칸에서 눈금 글자와 겹친다. 범례가 선 이름을 대신한다
         fig.update_layout(height=172, margin=dict(l=48, r=52, t=30, b=26),
                           title=dict(text="가로: 입찰가 (억 원)", font=dict(size=12)),
@@ -1511,7 +1511,7 @@ elif page == "⑦ 공정 시뮬레이션":
         fig = go.Figure(go.Histogram(x=mo[~np.isnan(mo)], nbinsx=40, marker_color="#a78bfa", opacity=.85,
                                      name="준공 시점"))
         fig.add_vline(x=deadline, line=dict(color="#f87171", dash="dash"), annotation_text=f"기한 {deadline}개월")
-        fig.add_vline(x=float(np.median(static["months"])), line=dict(color="#e2e8f0", dash="dot"),
+        fig.add_vline(x=float(np.median(static["months"])), line=dict(color="#4E5968", dash="dot"),
                       annotation_text="정적 계산 중앙값", annotation_position="bottom right")
         fig.update_layout(height=360, xaxis_title="착공 후 준공까지 (개월, 되메움·정지 완료 기준)",
                           yaxis_title="반복 횟수", showlegend=False)
@@ -1524,7 +1524,7 @@ elif page == "⑦ 공정 시뮬레이션":
     with t4:
         bd = OPTS["SOIL_BD"]
         fig = go.Figure()
-        for key, name, color, capv in (("stock", "야적장 (세척 대기)", "#fbbf24", stock_cap),
+        for key, name, color, capv in (("stock", "야적장 (세척 대기)", "#F59F00", stock_cap),
                                        ("queue", "반출 대기장", "#f472b6", queue_cap),
                                        ("vpile", "처리토 적치장 (검증 대기)", "#2dd4bf", PP["TREATED_PILE_CAP_M3"])):
             qd = res["q"][key]
@@ -1538,7 +1538,7 @@ elif page == "⑦ 공정 시뮬레이션":
                 "반출 대기장이 차서 세척 멈춤": cnt["plant_blocked"], "처리토 적치장이 차서 세척 멈춤": cnt["pile_full"],
                 "야적장이 비어 세척 플랜트 대기": cnt["plant_starved"]}
         fig = go.Figure(go.Bar(x=[float(np.median(v)) for v in bars.values()], y=list(bars), orientation="h",
-                               marker_color=["#60a5fa", "#fbbf24", "#f472b6", "#2dd4bf", "#94a3b8"],
+                               marker_color=["#60a5fa", "#F59F00", "#f472b6", "#2dd4bf", "#8B95A1"],
                                text=[f"{np.median(v):,.0f}일" for v in bars.values()], textposition="outside"))
         fig.update_layout(height=290, xaxis_title="작업일 수 (회차 중앙값)", margin=dict(l=10, r=40))
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
@@ -1659,7 +1659,7 @@ elif page == "⑦ 공정 시뮬레이션":
         ]), unsafe_allow_html=True)
         mdf = en["monthly"]
         fig = go.Figure()
-        fig.add_trace(go.Bar(x=mdf["month"], y=mdf["mwh_p50"], name="전력 (MWh)", marker_color="#fbbf24"))
+        fig.add_trace(go.Bar(x=mdf["month"], y=mdf["mwh_p50"], name="전력 (MWh)", marker_color="#F59F00"))
         fig.add_trace(go.Scatter(x=mdf["month"], y=mdf["co2_t_p50"], name="탄소 (tCO₂)", yaxis="y2",
                                  line=dict(color="#f87171", width=2)))
         fig.update_layout(height=320, xaxis_title="착공 후 개월", yaxis_title="전력 (MWh, 중앙값)",
@@ -1738,7 +1738,7 @@ elif page == "⑦ 공정 시뮬레이션":
                                          name="병목 따라가기 경로", line=dict(color="#2dd4bf", width=2),
                                          text=path["step"].astype(str), textposition="top center"))
                 fig.add_trace(go.Scatter(x=front["cost_p50"] / 1e8, y=front["months_p80"], mode="markers",
-                                         name="파레토 앞면 (150회 재계산)", marker=dict(color="#fbbf24", size=13, symbol="star"),
+                                         name="파레토 앞면 (150회 재계산)", marker=dict(color="#F59F00", size=13, symbol="star"),
                                          text=[fmt_plan(r) for _, r in front.iterrows()],
                                          hovertemplate="%{text}<br>총비용 %{x:,.0f}억 · P80 %{y:,.1f}개월<extra></extra>"))
                 fig.add_hline(y=deadline, line=dict(color="#f87171", dash="dash"), annotation_text=f"기한 {deadline}개월")
@@ -1783,11 +1783,11 @@ elif page == "⑧ 금속 재순환":
     c1, c2 = st.columns([2.4, 1.6], vertical_alignment="center")
     with c1:
         pick = option_menu(None, labels, icons=["", "", ""], orientation="horizontal", key="rec_mode",
-                           styles={"container": {"padding": "5px", "background-color": "#141822", "border-radius": "14px", "border": "1px solid rgba(255,255,255,.07)"},
+                           styles={"container": {"padding": "5px", "background-color": "#FFFFFF", "border-radius": "14px", "border": "1px solid rgba(0,23,51,.08)"},
                                    "icon": {"display": "none"},
-                                   "nav-link": {"font-size": "14px", "font-weight": "700", "padding": "8px 0", "color": "#8a94a3",
-                                                "border-radius": "12px", "--hover-color": "#1a1f2b"},
-                                   "nav-link-selected": {"background": "rgba(52,229,160,.12)", "color": "#34e5a0"}})
+                                   "nav-link": {"font-size": "14px", "font-weight": "700", "padding": "8px 0", "color": "#8B95A1",
+                                                "border-radius": "12px", "--hover-color": "#F2F4F6"},
+                                   "nav-link-selected": {"background": "#E8F3FF", "color": "#3182F6"}})
     rmode = MODE_KEYS[labels.index(pick)]
     rdkey = (tuple(sorted(OPTS.items())), depth, conc_src, tuple(eff.METHODS), dc.MAX_UNITS)
     rtop = dc.choose(decision_table(*rdkey, dc.MODES[rmode]["fastest"], 600, DC_VER), rmode)[0].iloc[0]
@@ -1804,7 +1804,7 @@ elif page == "⑧ 금속 재순환":
         lo = rsum[rsum["name"].isin(plan["sell"])]["value_lo_eok"].sum()
         hi = rsum[rsum["name"].isin(plan["sell"])]["value_hi_eok"].sum()
         head = (f'<b>{sell_txt}</b>을 되찾으면 약 <b>{plan["total_eok"]:,.0f}억 원</b>어치예요 '
-                f'<span style="font-size:14px;color:#64708a">({lo:,.0f}~{hi:,.0f}억)</span>')
+                f'<span style="font-size:14px;color:#8B95A1">({lo:,.0f}~{hi:,.0f}억)</span>')
     else:
         head = "이 공정에서는 팔 만큼 되찾을 금속이 없어요"
     hold = (f'{"·".join(plan["hold"])}는 팔아도 남지 않아서 안전하게 묶어 두는 게 좋아요' if plan["hold"]
@@ -1816,7 +1816,7 @@ elif page == "⑧ 금속 재순환":
     best_z = zt.iloc[0]
     dense = zt.sort_values("value_per_m3", ascending=False).iloc[0]
     if dense["value_per_m3"] > 0:
-        st.markdown(f'<div class="t-meta" style="margin-bottom:8px">가장 진한 곳은 <b style="color:#34e5a0">'
+        st.markdown(f'<div class="t-meta" style="margin-bottom:8px">가장 진한 곳은 <b style="color:#3182F6">'
                     f'{dense["name"].split(" · ")[0]}</b> · 흙 1 m³당 약 {dense["value_per_m3"]:,.0f}원</div>',
                     unsafe_allow_html=True)
 
@@ -1825,10 +1825,10 @@ elif page == "⑧ 금속 재순환":
     cards = "".join(
         f'<div class="row"{_tip(r.verdict + f" · 시장가 {r.price_usd_kg:,.2f} $/kg (USGS 2026) · 회수량 {r.rec_lo_t:,.1f}~{r.rec_hi_t:,.1f} t" + (" · 세척수 회수율 50~90%는 근거 자료가 없어 추정한 범위예요" if r.metal in EST else ""))}>'
         f'<div class="ic">{ICONM[r.metal]}</div><div class="tx">'
-        f'<div class="tt">{r.name}{" <span style='font-size:10.5px;color:#fbbf24;font-weight:700'>추정</span>" if r.metal in EST and r.recovered_t > 0 else ""}</div>'
+        f'<div class="tt">{r.name}{" <span style='font-size:10.5px;color:#F59F00;font-weight:700'>추정</span>" if r.metal in EST and r.recovered_t > 0 else ""}</div>'
         f'<div class="ds">흙 속 {r.in_ground_t:,.0f} t · 되찾기 {r.recovered_t:,.1f} t</div></div>'
         f'<div class="vl {"ok" if r.value_eok > r.cost_eok and r.recovered_t > 0 else "warn" if r.recovered_t > 0 else ""}">'
-        f'{r.value_eok:,.1f}억<div style="font-size:11px;color:#64708a;font-weight:500;text-align:right">'
+        f'{r.value_eok:,.1f}억<div style="font-size:11px;color:#8B95A1;font-weight:500;text-align:right">'
         f'{r.value_lo_eok:,.1f}~{r.value_hi_eok:,.1f}</div></div></div>' for r in rsum.itertuples())
     left, mid, right = st.columns([1, 1, 1.15], gap="medium")
     with left:
@@ -1866,12 +1866,12 @@ elif page == "⑧ 금속 재순환":
         fig = go.Figure(go.Sankey(
             arrangement="snap",
             node=dict(label=nodes, pad=14, thickness=14, line=dict(width=0),
-                      color=["#64708a", "#60a5fa", "#f472b6", "#64708a", "#34e5a0", "#a78bfa", "#3a4252", "#34e5a0", "#fb7185",
-                             "#f472b6", "#64708a", "#34e5a0", "#3a4252"]),
+                      color=["#8B95A1", "#60a5fa", "#f472b6", "#8B95A1", "#3182F6", "#a78bfa", "#D1D6DB", "#3182F6", "#fb7185",
+                             "#f472b6", "#8B95A1", "#3182F6", "#D1D6DB"]),
             link=dict(source=[idx[a] for a, b, v in links], target=[idx[b] for a, b, v in links], value=[v for a, b, v in links],
-                      color=["rgba(52,229,160,.45)" if b in good else "rgba(154,165,184,.42)" for a, b, v in links],
+                      color=["rgba(49,130,246,.45)" if b in good else "rgba(154,165,184,.42)" for a, b, v in links],
                       hovertemplate="%{source.label} → %{target.label}<br>%{value:,.1f} t<extra></extra>")))
-        fig.update_layout(height=210, margin=dict(l=2, r=2, t=2, b=2), font=dict(size=11, color="#f1f5f9"),
+        fig.update_layout(height=210, margin=dict(l=2, r=2, t=2, b=2), font=dict(size=11, color="#191F28"),
                           paper_bgcolor="rgba(0,0,0,0)")
         st.markdown(f'<div class="sec-h">{rc_mod.METALS[metal]}은 어디로 갈까요 <span style="font-weight:500">(중앙값, 톤)</span></div>',
                     unsafe_allow_html=True)
@@ -1896,11 +1896,11 @@ elif page == "⑨ 건강 영향":
     c1, c2 = h2, h3
     with c1:
         bchoice = option_menu(None, ["한국 지침", "미국 EPA 2025"], icons=["", ""], orientation="horizontal", key="hl_basis",
-                              styles={"container": {"padding": "5px", "background-color": "#141822", "border-radius": "14px", "border": "1px solid rgba(255,255,255,.07)"},
+                              styles={"container": {"padding": "5px", "background-color": "#FFFFFF", "border-radius": "14px", "border": "1px solid rgba(0,23,51,.08)"},
                                       "icon": {"display": "none"},
                                       "nav-link": {"font-size": "14px", "font-weight": "700", "padding": "7px 0",
-                                                   "color": "#64708a", "border-radius": "10px", "--hover-color": "#1a1f2b"},
-                                      "nav-link-selected": {"background": "rgba(52,229,160,.12)", "color": "#34e5a0"}})
+                                                   "color": "#8B95A1", "border-radius": "10px", "--hover-color": "#F2F4F6"},
+                                      "nav-link-selected": {"background": "#E8F3FF", "color": "#3182F6"}})
     basis = "KR" if bchoice == "한국 지침" else "EPA"
     who = c2.radio("누구 기준", ["어린이", "성인"], horizontal=True, key="hl_who", label_visibility="collapsed")
     child = who == "어린이"
@@ -1910,8 +1910,8 @@ elif page == "⑨ 건강 영향":
     before, after = tbl.iloc[0], tbl.iloc[-1]
     drop = (1 - after["하루 노출량 (mg/kg-day)"] / before["하루 노출량 (mg/kg-day)"]) * 100
     hq_ok = after["비발암 지수 (HQ)"] < 1
-    st.markdown(f'<div class="t-sub" style="font-size:19px;color:#2d3748">정화하면 {who} 노출량이 '
-                f'<b style="color:#4f7cf0">약 {drop:.0f}% 줄어요</b></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="t-sub" style="font-size:19px;color:#191F28">정화하면 {who} 노출량이 '
+                f'<b style="color:#3182F6">약 {drop:.0f}% 줄어요</b></div>', unsafe_allow_html=True)
 
     left, right = st.columns([1, 2.1], gap="medium")
     with left:

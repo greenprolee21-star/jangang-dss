@@ -5,9 +5,11 @@ import plotly.io as pio
 CSS = """
 <style>
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
-:root{--bg:#0b0e14; --panel:#141822; --panel2:#1a1f2b; --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
-  --ink:#f1f5f9; --sub:#9aa5b8; --mute:#64708a;
-  --mint:#34e5a0; --purple:#a78bfa; --pink:#f472b6; --lime:#d9f99d; --blue:#60a5fa; --amber:#fbbf24; --red:#fb7185;}
+/* 색: 토스 블루 밝은 테마. --mint는 예전 이름 그대로 두고 강조색(파랑)을 뜻한다. 좋음은 --good */
+:root{--bg:#F2F4F6; --panel:#FFFFFF; --panel2:#F2F4F6; --line:rgba(0,23,51,.08); --line2:rgba(0,23,51,.16);
+  --ink:#191F28; --sub:#4E5968; --mute:#8B95A1;
+  --accent:#3182F6; --accent-soft:#E8F3FF; --good:#12B886;
+  --mint:var(--accent); --purple:#8B5CF6; --pink:#E64980; --lime:#94D82D; --blue:#3182F6; --amber:#F59F00; --red:#F04452;}
 html, body, [class*="css"], .stMarkdown, .stText, button, input, select, textarea {
   font-family:'Pretendard',-apple-system,'Segoe UI',sans-serif !important; letter-spacing:-0.01em;}
 .stApp, [data-testid="stAppViewContainer"] {background:var(--bg) !important;}
@@ -21,14 +23,14 @@ h1,h2,h3,h4,p,span,label,div {color:var(--ink);}
 .card,.kpi,.mc,.zc,.verdict,.panel,.fac,.hero,.empty,.kvbox {background:var(--panel); border:1px solid var(--line);
   border-radius:16px; box-shadow:none;}
 .hero {padding:22px 26px; margin-bottom:14px;
-  background:radial-gradient(900px 300px at 85% -40%, rgba(52,229,160,.10), transparent 60%),
+  background:radial-gradient(900px 300px at 85% -40%, rgba(49,130,246,.10), transparent 60%),
              radial-gradient(700px 260px at 5% 120%, rgba(167,139,250,.10), transparent 60%), var(--panel);}
 .hero h1 {font-size:1.7rem; font-weight:800; margin:0 0 6px; color:var(--ink);}
 .hero p {font-size:.97rem; color:var(--sub); margin:0; max-width:900px;}
 .chips {margin-top:12px;}
 .chip {display:inline-block; font-size:.74rem; padding:4px 9px; border-radius:8px; margin:0 5px 5px 0;
   background:var(--panel2); border:1px solid var(--line); color:var(--sub); font-weight:600;}
-.chip.real {border-color:rgba(52,229,160,.4); color:var(--mint);}
+.chip.real {border-color:rgba(18,184,134,.4); color:var(--good);}
 .chip.mock {border-color:rgba(251,191,36,.4); color:var(--amber);}
 .cards {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:4px 0 8px;}
 @media (max-width:900px){.cards{grid-template-columns:repeat(2,minmax(0,1fr));}}
@@ -42,7 +44,7 @@ h1,h2,h3,h4,p,span,label,div {color:var(--ink);}
 .panel {padding:14px 16px;}
 .legend-bar {height:9px; border-radius:999px; margin:6px 0 4px;}
 .legend-ticks {display:flex; justify-content:space-between; font-size:.72rem; color:var(--mute);}
-.tip {padding:11px 14px; margin:6px 0; background:rgba(52,229,160,.07); border:1px solid rgba(52,229,160,.2);
+.tip {padding:11px 14px; margin:6px 0; background:rgba(49,130,246,.07); border:1px solid rgba(49,130,246,.2);
   border-radius:12px; color:var(--sub); font-size:.88rem;}
 .fac {padding:14px 16px; margin-bottom:10px;} .fac h4 {margin:0 0 6px; font-size:1rem;} .fac .meta {font-size:.8rem; color:var(--mute);}
 div[data-testid="stDataFrame"] {border-radius:12px; overflow:hidden; border:1px solid var(--line);}
@@ -53,7 +55,7 @@ div[data-testid="stDataFrame"] {border-radius:12px; overflow:hidden; border:1px 
 .t-title {font-size:27px; line-height:1.35; font-weight:800; color:var(--ink); margin:6px 0 8px;}
 .t-title b {color:var(--mint); font-weight:800;}
 .t-sub {font-size:15px; color:var(--sub); margin-bottom:12px; cursor:help;}
-.t-sub.ok {color:var(--mint);} .t-sub.warn {color:var(--red);}
+.t-sub.ok {color:var(--good);} .t-sub.warn {color:var(--red);}
 .t-sub b {color:var(--ink);}
 .t-hint {font-size:12.5px; color:var(--mute); margin-top:8px; cursor:help;} .t-hint b {color:var(--mint);}
 .sec-h {font-size:13px; font-weight:700; color:var(--mute); margin:4px 0 8px; letter-spacing:.02em;}
@@ -63,21 +65,21 @@ div[data-testid="stDataFrame"] {border-radius:12px; overflow:hidden; border:1px 
 .row {display:flex; align-items:center; gap:12px; padding:11px 14px; border-radius:14px; cursor:help;
   background:var(--panel); border:1px solid var(--line); transition:border-color .15s, background .15s;}
 .row:hover {border-color:var(--line2); background:var(--panel2);}
-.row.on {border-color:rgba(52,229,160,.5); background:rgba(52,229,160,.06);}
+.row.on {border-color:rgba(49,130,246,.5); background:rgba(49,130,246,.06);}
 .row .ic {width:38px; height:38px; min-width:38px; border-radius:11px; background:var(--panel2);
   display:flex; align-items:center; justify-content:center; font-size:19px; border:1px solid var(--line);}
 .row .tx {flex:1; min-width:0;}
 .row .tt {font-size:15px; font-weight:700; color:var(--ink);}
 .row .ds {font-size:12.5px; color:var(--mute); margin-top:2px;}
 .row .vl {font-size:17px; font-weight:800; color:var(--ink); white-space:nowrap;}
-.row .vl.ok {color:var(--mint);} .row .vl.warn {color:var(--red);}
+.row .vl.ok {color:var(--good);} .row .vl.warn {color:var(--red);}
 .kvbox {padding:4px 16px;}
 .row.kv {border:none; background:transparent; border-bottom:1px solid var(--line); border-radius:0; padding:11px 0;}
 .row.kv:last-child {border-bottom:none;} .row.kv:hover {background:transparent;}
 .row.kv .tt {font-size:14px; font-weight:500; color:var(--sub);}
 /* 상태 배지 */
 .pill {display:inline-block; padding:5px 11px; border-radius:9px; font-weight:700; font-size:12.5px; cursor:help;}
-.pill.ok {background:rgba(52,229,160,.12); color:var(--mint); border:1px solid rgba(52,229,160,.3);}
+.pill.ok {background:rgba(18,184,134,.1); color:var(--good); border:1px solid rgba(18,184,134,.3);}
 .pill.warn {background:rgba(251,113,133,.12); color:var(--red); border:1px solid rgba(251,113,133,.3);}
 .verdict {padding:16px 20px; margin:0 0 12px;}
 .verdict .vk {font-size:12.5px; color:var(--mint); font-weight:700;}
@@ -97,9 +99,9 @@ div[data-testid="stDataFrame"] {border-radius:12px; overflow:hidden; border:1px 
 .kpi .kl {color:var(--mute); font-size:12.5px; font-weight:600;}
 .kpi .kv {font-size:1.6rem; font-weight:800; color:var(--ink); line-height:1.25;}
 .kpi .kv small {font-size:.85rem; color:var(--sub); margin-left:3px; font-weight:600;}
-.kpi.good .kv {color:var(--mint);} .kpi.bad .kv {color:var(--red);}
+.kpi.good .kv {color:var(--good);} .kpi.bad .kv {color:var(--red);}
 .mgrid {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;}
-.mc {padding:13px 16px;} .mc.on {border-color:rgba(52,229,160,.5); background:rgba(52,229,160,.05);}
+.mc {padding:13px 16px;} .mc.on {border-color:rgba(49,130,246,.5); background:rgba(49,130,246,.05);}
 .mc .mt {font-weight:800; font-size:15px; color:var(--ink); margin-bottom:4px;} .mc .mi {font-size:1.4rem; margin:2px 0;}
 .mc .mrow {display:flex; justify-content:space-between; font-size:12.5px; padding:3px 0; border-top:1px solid var(--line);}
 .mc .mrow span {color:var(--mute);} .mc .mrow b {color:var(--ink);}
@@ -108,9 +110,9 @@ div[data-testid="stDataFrame"] {border-radius:12px; overflow:hidden; border:1px 
   background:var(--panel2); color:var(--mute); border:1px solid var(--line); margin-left:5px; cursor:help; font-style:normal; font-weight:700;}
 /* 위젯 */
 .stButton > button[kind="primary"], button[data-testid="stBaseButton-primary"] {
-  background:linear-gradient(135deg,#34e5a0,#22c55e) !important; color:#06281c !important; border:none !important;
-  border-radius:12px !important; font-weight:800 !important; height:44px; box-shadow:0 0 22px rgba(52,229,160,.25) !important;}
-.stButton > button[kind="primary"]:hover, button[data-testid="stBaseButton-primary"]:hover {filter:brightness(1.08);}
+  background:var(--accent) !important; color:#FFFFFF !important; border:none !important;
+  border-radius:12px !important; font-weight:800 !important; height:44px; box-shadow:0 0 1px rgba(0,0,0,0) !important;}
+.stButton > button[kind="primary"] *, button[data-testid="stBaseButton-primary"] * {color:#FFFFFF !important;}
 .stTabs [data-baseweb="tab-list"] {gap:18px; background:transparent; border-bottom:1px solid var(--line); padding:0;}
 .stTabs [data-baseweb="tab"] {border-radius:0; padding:9px 0; font-weight:700; color:var(--mute); background:transparent;}
 .stTabs [aria-selected="true"] {color:var(--mint) !important; box-shadow:inset 0 -2px 0 var(--mint);}
@@ -133,24 +135,91 @@ div[data-baseweb="input"], div[data-baseweb="select"] > div, .stNumberInput inpu
 .capi{font-size:11.5px;color:var(--mute);line-height:17px;margin:0 0 2px;cursor:help}
 .capi .ii{opacity:.75}
 .note{font-size:12.5px;padding:6px 12px;border-radius:10px;margin:4px 0;cursor:help;font-weight:600}
-.note.warn{background:rgba(251,191,36,.08);color:#f59e0b;border:1px solid rgba(251,191,36,.3)}
-.note.info{background:rgba(96,165,250,.08);color:#60a5fa;border:1px solid rgba(96,165,250,.3)}
+.note.warn{background:#FFF9E7;color:#E67700;border:1px solid rgba(245,159,0,.3)}
+.note.info{background:var(--accent-soft);color:var(--accent);border:1px solid rgba(49,130,246,.25)}
+
+/* ───────── 호버 효과 ─────────
+   효과 이름·동작은 Hover.css (Ian Lunn, MIT License, https://ianlunn.github.io/Hover/)를 따랐고, 이 화면의 요소에 맞게
+   CSS를 새로 썼다(라이브러리는 불러오지 않음). 밝은 화면이라 그림자 진하기는 원본보다 옅게 했다. */
+.card,.mc,.row,.kvbox,.strip,.note,.pill,.eqline span,.stPlotlyChart,div[data-testid="stDataFrame"],
+button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-secondary"],
+button[data-testid="stBaseButton-secondaryFormSubmit"],button[data-testid="stBaseButton-primaryFormSubmit"]{
+  transform:perspective(1px) translateZ(0); backface-visibility:hidden;}
+/* 2D · Grow + 그림자 · Glow: 주 버튼(계산하기·최적화 실행 등) */
+button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-primaryFormSubmit"]{
+  transition:transform .3s, box-shadow .3s !important;}
+button[data-testid="stBaseButton-primary"]:hover,button[data-testid="stBaseButton-primaryFormSubmit"]:hover{
+  transform:scale(1.06); box-shadow:0 0 12px rgba(49,130,246,.55) !important;}
+/* 2D · Backward + 아이콘 · Icon Grow: 목록 행(구역·공법·금속) */
+.rows .row{transition:transform .3s, border-color .3s, background .3s;}
+.rows .row:hover{transform:translateX(-8px); border-color:rgba(49,130,246,.35); background:var(--panel);}
+.row .ic{transform:translateZ(0); transition:transform .3s ease-out;}
+.row:hover .ic{transform:scale(1.3) translateZ(0);}
+/* 배경 · Sweep To Left: 값 행(한눈에 보기 등) — 오른쪽에서 왼쪽으로 옅은 파랑이 쓸려 들어온다 */
+.row.kv{position:relative; z-index:0; overflow:hidden; padding-left:8px !important; padding-right:8px !important;
+  transition:color .3s;}
+.row.kv:before{content:""; position:absolute; z-index:-1; top:0; left:0; right:0; bottom:0; background:var(--accent-soft);
+  transform:scaleX(0); transform-origin:100% 50%; transition:transform .3s ease-out;}
+.row.kv:hover:before{transform:scaleX(1);}
+/* 배경 · Fade: 탭 */
+.stTabs [data-baseweb="tab-list"]{gap:4px !important;}
+.stTabs [data-baseweb="tab"]{padding:8px 10px !important; border-radius:10px 10px 0 0 !important;
+  transition:color .3s, background-color .3s;}
+.stTabs [data-baseweb="tab"]:hover{background-color:var(--accent) !important; color:#FFFFFF !important;}
+.stTabs [data-baseweb="tab"]:hover *{color:#FFFFFF !important;}
+/* 아이콘 · Icon Rotate: ⓘ와 도움말(?) 아이콘 */
+.i,.capi .ii{display:inline-block; transition:transform .3s ease-out;}
+.i:hover,.capi:hover .ii{transform:rotate(20deg);}
+[data-testid="stTooltipHoverTarget"] svg,[data-testid="stTooltipIcon"] svg{transition:transform .3s ease-out;}
+[data-testid="stTooltipHoverTarget"]:hover svg,[data-testid="stTooltipIcon"]:hover svg{transform:rotate(20deg);}
+/* 테두리 · Border Fade: 숫자 카드 */
+.card{transition:box-shadow .3s; box-shadow:inset 0 0 0 2px rgba(0,23,51,0), 0 0 1px rgba(0,0,0,0);}
+.card:hover{box-shadow:inset 0 0 0 2px var(--accent), 0 0 1px rgba(0,0,0,0);}
+/* 테두리 · Outline Out: ⓪ 다른 방법과 비교 카드 */
+.mc{position:relative;}
+.mc:before{content:''; position:absolute; top:0; right:0; bottom:0; left:0; border:2px solid transparent;
+  border-radius:20px; pointer-events:none; transition:top .3s, right .3s, bottom .3s, left .3s, border-color .3s;}
+.mc:hover:before{top:-6px; right:-6px; bottom:-6px; left:-6px; border-color:var(--accent);}
+/* 테두리 · Reveal: 표 — 안쪽에서 테두리가 드러난다 */
+div[data-testid="stDataFrame"]{position:relative;}
+div[data-testid="stDataFrame"]:before{content:""; position:absolute; top:0; right:0; bottom:0; left:0; z-index:3;
+  border:0 solid var(--accent); border-radius:12px; pointer-events:none; transition:border-width .1s ease-out;}
+div[data-testid="stDataFrame"]:hover:before{border-width:3px;}
+/* 테두리 · Hollow: 접기(expander) 머리 — 배경이 빠지고 테두리만 남는다 */
+div[data-testid="stExpander"] details{border:none !important;}
+div[data-testid="stExpander"] summary{background:var(--panel); border-radius:12px;
+  box-shadow:inset 0 0 0 2px var(--line2), 0 0 1px rgba(0,0,0,0); transition:background .3s;}
+div[data-testid="stExpander"] summary:hover{background:transparent;}
+/* 그림자 · Grow Shadow: 작은 배지·보조 버튼 */
+.pill,.eqline span,button[data-testid="stBaseButton-secondary"],button[data-testid="stBaseButton-secondaryFormSubmit"]{
+  transition:box-shadow .3s, transform .3s !important;}
+.pill:hover,.eqline span:hover,button[data-testid="stBaseButton-secondary"]:hover,
+button[data-testid="stBaseButton-secondaryFormSubmit"]:hover{
+  box-shadow:0 10px 10px -10px rgba(0,23,51,.5); transform:scale(1.1);}
+/* 그림자 · Glow: 그래프 */
+.stPlotlyChart{border-radius:14px; transition:box-shadow .3s;}
+.stPlotlyChart:hover{box-shadow:0 0 8px rgba(0,23,51,.22);}
+/* 그림자 · Box Shadow Outset: 큰 상자(한눈에 보기·머리 띠·안내 줄) */
+.kvbox,.strip,.note{transition:box-shadow .3s;}
+.kvbox:hover,.strip:hover,.note:hover{box-shadow:2px 2px 2px rgba(0,23,51,.25);}
+/* 움직임을 줄이도록 설정한 사용자에게는 효과를 끈다 */
+@media (prefers-reduced-motion: reduce){*{transition:none !important;}}
 </style>
 """
 
 ACCENT = "#3182f6"
-SERIES = ["#34e5a0", "#a78bfa", "#f472b6", "#fbbf24", "#60a5fa"]
+SERIES = ["#3182F6", "#12B886", "#F59F00", "#8B5CF6", "#E64980"]
 
 
 def setup_plotly():
-    t = go.layout.Template(pio.templates["plotly_dark"])
+    t = go.layout.Template(pio.templates["plotly_white"])
     t.layout.update(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                    font=dict(family="Pretendard, sans-serif", color="#9aa5b8", size=13),
+                    font=dict(family="Pretendard, sans-serif", color="#4E5968", size=13),
                     colorway=SERIES, margin=dict(l=10, r=10, t=30, b=10),
-                    xaxis=dict(gridcolor="rgba(255,255,255,.06)", zeroline=False),
-                    yaxis=dict(gridcolor="rgba(255,255,255,.06)", zeroline=False),
+                    xaxis=dict(gridcolor="rgba(0,23,51,.07)", zeroline=False, linecolor="rgba(0,23,51,.12)"),
+                    yaxis=dict(gridcolor="rgba(0,23,51,.07)", zeroline=False, linecolor="rgba(0,23,51,.12)"),
                     legend=dict(bgcolor="rgba(0,0,0,0)", orientation="h", y=-0.2),
-                    hoverlabel=dict(bgcolor="#1a1f2b", bordercolor="rgba(255,255,255,.14)", font=dict(color="#f1f5f9")))
+                    hoverlabel=dict(bgcolor="#FFFFFF", bordercolor="rgba(0,23,51,.16)", font=dict(color="#191F28")))
     pio.templates["jangang"] = t
     pio.templates.default = "jangang"
 
