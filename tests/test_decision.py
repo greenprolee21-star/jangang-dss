@@ -108,3 +108,50 @@ def test_wash_plants_capped_at_case_max_and_crews_follow_finish_time():
     assert soon["BACKFILL_UNITS"] >= late["BACKFILL_UNITS"] >= 1 and soon["EXC_UNITS"] >= late["EXC_UNITS"] >= 1
     old = dc.support_units(m, o, p, max_units=30)
     assert soon["EXC_UNITS"] >= old["EXC_UNITS"] and soon["BACKFILL_UNITS"] >= old["BACKFILL_UNITS"]
+
+
+def test_choose_keeps_the_standard_when_no_assignment_meets_the_deadline():
+    """기한 안에 기준까지 맞추는 배정이 없으면 기준은 맞추고 기한만 넘기는 배정을 고른다 (기준을 못 맞추는 싼 배정을 고르지 않음)."""
+    import pandas as pd
+    df = pd.DataFrame([
+        {"배정": "싼데 기준 못 맞춤", "cost_p50": 1e9, "cost_p90": 1e9, "months_p90": 30, "success": 0.0, "std_success": 0.0,
+         "offsite_share": 0.0, "eco_share": 1.0, "volume_m3": 1e4, "unit_cost": np.inf},
+        {"배정": "기준은 맞추고 늦음", "cost_p50": 5e9, "cost_p90": 5e9, "months_p90": 60, "success": 0.0, "std_success": 1.0,
+         "offsite_share": 0.2, "eco_share": 0.0, "volume_m3": 1e4, "unit_cost": np.inf},
+    ])
+    for mode in dc.MODES:
+        r, used = dc.choose(df, mode)
+        assert r.iloc[0]["배정"] == "기준은 맞추고 늦음" and bool(r.iloc[0]["deadline_relaxed"])
+        assert used == dc.MIN_SUCCESS
+    ok = df.assign(success=[0.0, 0.9])
+    r, _ = dc.choose(ok, "cost")
+    assert not r["deadline_relaxed"].any()                                 # 기한까지 맞추는 배정이 있으면 원래 규칙
+
+
+def test_fallback_skips_assignments_that_never_finish():
+    """기준은 언젠가 맞춰도 계산 상한(15년)을 넘기는 배정(예: 식물정화 수백 년)은 대안으로 고르지 않는다."""
+    import pandas as pd
+    df = pd.DataFrame([
+        {"배정": "고사리 수백 년", "cost_p50": 1e9, "cost_p90": 1e9, "months_p90": 12 * 300, "success": 0.0, "std_success": 1.0,
+         "offsite_share": 0.0, "eco_share": 1.0, "volume_m3": 1e4, "unit_cost": np.inf},
+        {"배정": "세척 5년", "cost_p50": 5e9, "cost_p90": 5e9, "months_p90": 60, "success": 0.0, "std_success": 1.0,
+         "offsite_share": 0.5, "eco_share": 0.0, "volume_m3": 1e4, "unit_cost": np.inf},
+    ])
+    for mode in dc.MODES:
+        r, _ = dc.choose(df, mode)
+        assert r.iloc[0]["배정"] == "세척 5년"
+
+
+def test_screening_uses_fastest_equipment_for_feasibility_but_keeps_min_costs():
+    """비용 순위는 최소 장비 표의 원가·장비를 쓰고, 기한 판정(달성 확률·공기)은 장비 상한 표로 한다."""
+    import pandas as pd
+    base = {"cost_p90": 1e9, "offsite_share": 0.0, "eco_share": 0.0, "volume_m3": 1e4, "WASH_UNITS": 1}
+    slow = pd.DataFrame([{**base, "배정": "A", "cost_p50": 1e9, "months_p90": 80, "success": 0.0, "std_success": 1.0,
+                          "on_time": 0.0, "unit_cost": np.inf}])
+    fast = pd.DataFrame([{**base, "배정": "A", "cost_p50": 1e9, "months_p90": 30, "success": 0.95, "std_success": 1.0,
+                          "on_time": 0.95, "WASH_UNITS": 5, "unit_cost": 1e5}])
+    out = dc.with_fastest_feasibility(slow, fast)
+    assert out.loc[0, "success"] == 0.95 and out.loc[0, "months_p90"] == 30
+    assert out.loc[0, "WASH_UNITS"] == 1 and out.loc[0, "cost_p50"] == 1e9          # 출발 장비·원가는 최소 장비 표
+    r, _ = dc.choose(out, "cost")
+    assert bool(r.loc[0, "feasible"]) and not bool(r.loc[0, "deadline_relaxed"])

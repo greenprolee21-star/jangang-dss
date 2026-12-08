@@ -5,6 +5,7 @@
 """
 import numpy as np
 
+from lib import efficiency as eff
 from lib import energy, fleet
 from lib import process_plan as pp
 from lib import process_sim as ps
@@ -43,8 +44,11 @@ def test_r07_short_horizon_spend_is_not_the_completion_cost():
     """계산 상한이 짧아 못 끝낸 세척: 집행액은 일부, 완공원가(장항 정화단가) = 전체 세척 물량 × 단가 (손계산)."""
     res, zs, o = _run({"Z1": "D"}, n=4, MAX_YEARS=0.05, **FREE)
     assert (res["status"] == "horizon_exceeded").all() and np.isnan(res["months"]).all()
-    want = zs[0].volume_m3 * res["uc"]["WASH"]
-    assert np.allclose(res["direct"], want, rtol=1e-9)
+    # 장항 단가: 세립분은 단가에 포함, 기준 초과 조립분은 반출 단가 (아직 안 씻은 흙은 그 회차 세척률의 기댓값으로)
+    e = np.rint(res["e_site"] / ps.EFF_STEP) * ps.EFF_STEP
+    coarse = eff.wash_reject_fraction(zs[0].conc_mgkg, STD, e, res["w_fine"]) - res["w_fine"]
+    want = zs[0].volume_m3 * res["uc"]["WASH"] + coarse * zs[0].volume_m3 * o["SOIL_BD"] * res["uc"]["DISP"]
+    assert np.allclose(res["direct"], want, rtol=1e-6)
     assert (res["spent_cost"] < want).all() and np.allclose(res["curves"]["cost"][:, -1], res["spent_cost"])
     assert (res["cost_status"] == "estimated_remaining").all()
 

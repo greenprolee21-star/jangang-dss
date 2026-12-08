@@ -291,6 +291,19 @@ button[data-testid="stBaseButton-secondaryFormSubmit"]:hover{
 /* 그림자 · Box Shadow Outset: 큰 상자(한눈에 보기·머리 띠·안내 줄) */
 .kvbox,.strip,.note{transition:box-shadow .3s;}
 .kvbox:hover,.strip:hover,.note:hover{box-shadow:2px 2px 2px rgba(17,24,39,.25);}
+/* 세그먼트 토글 (st.radio key="seg_…", ① 구역 흙 양·면적, 추천 공정 구역별 공법·장비): 동그라미를 숨기고 고른 칸을 채운다 */
+[class*="st-key-seg_"] [data-testid="stWidgetLabel"] {display:none;}
+[class*="st-key-seg_"] [role="radiogroup"] {display:inline-flex; flex-wrap:nowrap; gap:2px !important; background:var(--panel);
+  border:1px solid var(--line); border-radius:8px; padding:2px; min-height:0 !important; align-items:center; float:right;}
+[class*="st-key-seg_"] [role="radiogroup"] label {margin:0 !important; padding:1px 8px; min-height:0; border-radius:6px; cursor:pointer;
+  transition:background .2s;}
+[class*="st-key-seg_"] [role="radiogroup"] label > div:first-child {display:none;}
+[class*="st-key-seg_"] [role="radiogroup"] label > div:last-child {padding-left:0 !important;}   /* 숨긴 동그라미 자리의 왼쪽 여백 */
+[class*="st-key-seg_"] [role="radiogroup"] label p {font-size:11.5px !important; line-height:1.5 !important; font-weight:700; color:var(--sub) !important;
+  white-space:nowrap;}
+[class*="st-key-seg_"] [role="radiogroup"] label:hover {background:var(--panel2);}
+[class*="st-key-seg_"] [role="radiogroup"] label:has(input:checked) {background:var(--accent);}
+[class*="st-key-seg_"] [role="radiogroup"] label:has(input:checked) p {color:#fff !important;}
 /* 움직임을 줄이도록 설정한 사용자에게는 효과를 끈다 */
 @media (prefers-reduced-motion: reduce){*{transition:none !important;}}
 </style>

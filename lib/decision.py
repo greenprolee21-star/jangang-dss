@@ -98,7 +98,8 @@ def metrics(zones, combo: dict, mp, costs, general, opts: dict, n: int = 600, ma
     med = float(np.median(c))
     return {"cost_p50": med, "cost_p90": float(np.quantile(c, 0.9)), "months_p50": float(np.median(mo)),
             "months_p90": float(np.quantile(mo, 0.9)), "on_time": float((sim["late"] <= 0).mean()),
-            "success": success, "offsite_share": offsite / total if total else 0.0,
+            "success": success, "std_success": float(sim["std_met"].mean()),
+            "offsite_share": offsite / total if total else 0.0,
             "eco_share": eco / total if total else 0.0, "volume_m3": total, "dig_m3": dig, "refill_m3": refill,
             "unit_cost": med / (total * success) if total and success > 0 else np.inf, **units}
 
@@ -209,16 +210,42 @@ def mode_conditions(mode: str, methods=("D", "F", "C", "B")) -> Conditions:
     return Conditions(min_success=MIN_SUCCESS, methods=tuple(methods))
 
 
+def with_fastest_feasibility(df: pd.DataFrame, fast: pd.DataFrame) -> pd.DataFrame:
+    """1단계 거르기의 '기한 안에 끝날 수 있나'를 장비 상한(fastest=True 표) 기준으로 판정한다 (2026-12-07).
+
+    비용·정책 순위는 최소 장비 표(df)의 원가·출발 장비를 그대로 쓰고, 달성 확률·공기만 장비 상한 표(fast) 값으로 바꾼다.
+    최소 장비로만 판정하면 장비를 늘리면 기한을 맞추는 배정(예: 구역 3 세척 + 나머지 안정화)이 2·3단계 장비 최적화 전에
+    떨어졌다. 장비 수는 2·3단계(하루 단위 계산)에서 다시 정한다."""
+    f = fast.set_index("배정")
+    out = df.copy()
+    for c in ("success", "std_success", "months_p90", "on_time"):
+        if c in f:
+            out[c] = out["배정"].map(f[c])
+    out["unit_cost"] = np.where(out["success"] > 0, out["cost_p50"] / (out["volume_m3"] * out["success"].clip(lower=1e-9)),
+                                np.inf)
+    return out
+
+
 def choose(df: pd.DataFrame, mode: str) -> tuple[pd.DataFrame, float]:
     """모드의 목적함수로 순위를 매긴다. 달성 확률 하한을 맞추는 배정이 없으면 하한을 '가장 높은 달성 확률'까지 낮춘다
     (반환: 순위표, 실제로 쓴 하한)."""
     cond = mode_conditions(mode)
     r = rank(df, MODES[mode]["objective"], cond)
     if r["feasible"].any():
-        return r, cond.min_success
+        return r.assign(deadline_relaxed=False), cond.min_success
+    # 기한 안에 기준까지 맞추는 배정이 없으면, 기준(법정 정화 기준)은 맞추고 기한만 넘기는 배정 중에서 고른다 (2026-12-07).
+    # 예전에는 하한을 '가장 높은 달성 확률'(0일 수 있음)까지 낮춰, 기준을 못 맞추는 공법(위해성 승인 없는 안정화 등)이 뽑혔다.
+    # 기한을 넘겨도 하루 단위 계산의 상한(process_params MAX_YEARS, 15년) 안에는 끝나야 후보로 본다 (식물정화 수십~수백 년 배정 제외)
+    from lib import process_sim as _ps
+    horizon_m = float(_ps.load_params()["MAX_YEARS"]) * 12
+    ok = (df["std_success"] >= cond.min_success) & (df["months_p90"] <= horizon_m) if "std_success" in df else None
+    if ok is not None and ok.any():
+        d2 = df.assign(success=np.where(ok, df["std_success"], 0.0))
+        d2["unit_cost"] = d2["cost_p50"] / (d2["volume_m3"] * d2["success"].clip(lower=1e-9))
+        return rank(d2, MODES[mode]["objective"], cond).assign(deadline_relaxed=True), cond.min_success
     best = float(df["success"].max())
     cond.min_success = best
-    return rank(df, MODES[mode]["objective"], cond), best
+    return rank(df, MODES[mode]["objective"], cond).assign(deadline_relaxed=False), best
 
 
 def pick_plan(front: pd.DataFrame, mode: str, target: float) -> tuple[dict, bool]:

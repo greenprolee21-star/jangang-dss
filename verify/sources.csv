@@ -152,3 +152,12 @@ SRC-CHARNES1959,"Charnes & Cooper, Chance-Constrained Programming (Management Sc
 SRC-KEPCO-TERMS68,한국전력공사 전기공급약관(기본공급약관) 제8장 제68조(요금적용전력의 결정) — 최대수요전력 기준·계약전력 30% 하한,law,한국전력공사,,true,https://cyber.kepco.co.kr/ckepco/front/jsp/CY/D/C/CYDCHP00108.jsp,
 SRC-TOYOSU-PROGRESS,"豊洲市場 土壌汚染対策工事の進捗 (第3回 2012-05-02, 第6回 2012-08-24)",report,東京都中央卸売市場,2012-05-02,true,https://www.shijou.metro.tokyo.lg.jp/info/0/torikumi/dojou/taisaku/progress,verify/sources/src_TOYOSU_PROGRESS.txt
 SRC-ODA2010-SOILWASH,"London 2012 news update: Olympic Park (Olympic Delivery Authority 소식, Voltimum 게재)",news,Voltimum,2010-06-11,false,https://www.voltimum.co.uk/news/voltimum/london-2012-news-update-olympic-park,verify/sources/src_ODA2010_SOILWASH.txt
+SRC-LAW-SOILRULE19,"토양환경보전법 시행규칙 제19조 (반출정화사유) [시행 2026. 11. 20., 기후에너지환경부령 제72호]",law,기후에너지환경부,2026-11-20,true,https://www.law.go.kr/법령/토양환경보전법시행규칙/제19조,
+SRC-LH-GODEOK2026,"LH 고덕국제화계획지구 3단계 구간 토양오염 정화용역 입찰공고 (공고번호 2600775, 2026-03-23)",bid_notice,한국토지주택공사 경기남부지역본부,2026-03-23,true,https://ebid.lh.or.kr/ebid.et.tp.cmd.BidsrvcsDetailListCmd.dev?bidNum=2600775&bidDegree=00&cstrtnJobGbCd=20&emrgncyOrder=Y,
+SRC-CHOI2005-FIELDWASH,"최상일·한상근·김강홍, Field 규모 연속 토양세척공정을 이용한 비소 오염토양 정화 효율 평가 (지하수토양환경 10(6):68-74)",paper,한국지하수토양환경학회,2005,true,https://www.kci.go.kr/kciportal/ci/sereArticleSearch/ciSereArtiView.kci?sereArticleSearchBean.artiId=ART000983011,
+SRC-PARK2023-KSMER,"박형민 외, 토양세척공법을 적용한 비소 및 중금속 오염토양 정화 전·후 토양건강성 평가 (한국자원공학회지 60(1):1-11)",paper,한국자원공학회,2023,true,https://doi.org/10.32390/ksmer.2023.60.1.001,
+SRC-LAW-SOILACT,"토양환경보전법 [시행 2026. 3. 31., 법률 제21254호] 제15조의3(오염토양의 정화)·제15조의5(위해성평가)·제15조의6(토양정화의 검증)·제17~20조(대책지역)",law,국회(법률),2026-03-31,true,https://www.law.go.kr/법령/토양환경보전법,
+SRC-LAW-SOILENF,토양환경보전법 시행령 [시행 2026. 3. 24.] 제10조(오염토양의 정화기준 및 정화방법),law,대통령령,2026-03-24,true,https://www.law.go.kr/법령/토양환경보전법시행령,
+SRC-LAW-SOILRULE-RA,토양환경보전법 시행규칙 [시행 2026. 11. 20.] 제19조의3(위해성평가의 항목 및 방법)·제19조의4(검증절차)·제19조의5(대상지역의 관리)·제19조의6(오염토양정화계획),law,기후에너지환경부,2026-11-20,true,https://www.law.go.kr/법령/토양환경보전법시행규칙,
+SRC-LAW-SOILRULE-BYL7,토양환경보전법 시행규칙 별표 7 토양오염대책기준 (2025. 8. 7. 개정),law,기후에너지환경부,2025-08-07,true,https://www.law.go.kr/법령/토양환경보전법시행규칙,
+SRC-MOE-RAG-2025,"토양오염물질 위해성평가 지침 [환경부고시 제2025-165호, 시행 2025. 11. 5.] 본문 (제3장 5 정화목표치, 제4장 공고·공람, 제5장 검증·사후관리)",law,환경부,2025-11-05,true,https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000267196,

@@ -28,8 +28,8 @@ PARAM-BIOMASS_LHV,MJ kg,17.46,MJ/kg,PARAM-BIOMASS_LHV,,data/model_params.csv?par
 PARAM-OCC_M2,관람 공간 1인당 면적 (assumption),,,,,data/model_params.csv?param_id=OCC_M2#value,true
 PARAM-CAL_AS_MAX,Janghang smelter showed the As concentrations,169.8,mg/kg,PARAM-JANGHANG_FIELD,,data/model_params.csv?param_id=CAL_AS_MAX#value,false
 PARAM-CAL_AS_MEAN,Countermeasure Standards,42.7,mg/kg,PARAM-JANGHANG_FIELD,,data/model_params.csv?param_id=CAL_AS_MEAN#value,false
-V2-WASH_EFF-LOW,As,30.14,%,SRC-CHO2020,,data/v2/method_params.csv?param_id=WASH_EFF#low,false
-V2-WASH_EFF-HIGH,As,70.5,%,SRC-CHO2020,,data/v2/method_params.csv?param_id=WASH_EFF#high,false
+V2-WASH_EFF-LOW,As,30.14,%,SRC-CHO2020,,data/v2/method_params.csv?param_id=WASH_EFF_LAB#low,false
+V2-WASH_EFF-HIGH,As,70.5,%,SRC-CHO2020,,data/v2/method_params.csv?param_id=WASH_EFF_LAB#high,false
 V2-WASH_FINES-LOW,incoming material,10,%,SRC-BOSKALIS,,data/v2/method_params.csv?param_id=WASH_FINES#low,false
 V2-WASH_FINES-HIGH,incoming material,20,%,SRC-BOSKALIS,,data/v2/method_params.csv?param_id=WASH_FINES#high,false
 V2-STAB_RED-LOW,안정화제,29.0,%,SRC-AHN2017,,data/v2/method_params.csv?param_id=STAB_RED#low,false
@@ -163,3 +163,10 @@ V2-DEPTH-ME2012_4KM-AREA,오염면적,2239,천㎡,SRC-ME2012,,data/v2/depth_refe
 V2-DEPTH-ME2012_4KM-SOIL,오염토양량,943,천㎥,SRC-ME2012,,data/v2/depth_references.csv?ref_id=ME2012_4KM#soil,false
 V2-WASH_PLANT_MAX-LOW,soil-washing machines,5,기,SRC-ODA2010-SOILWASH,,data/v2/method_params.csv?param_id=WASH_PLANT_MAX#low,false
 V2-WASH_PLANT_MAX-HIGH,soil-washing machines,5,기,SRC-ODA2010-SOILWASH,,data/v2/method_params.csv?param_id=WASH_PLANT_MAX#high,false
+V2-LH_GODEOK_2026-AMOUNT_100M_KRW,고덕 3단계 정화용역 추정가격(부가세 제외),387.52048381,억 원,SRC-LH-GODEOK2026,"공고 본문 추정가격 38,752,048,381원",data/v2/cost_references.csv?ref_id=LH_GODEOK_2026#amount_100m_krw,false
+V2-LH_GODEOK_2026-SOIL_M3,고덕 3단계 정화대상 부피 합계(중첩 고려),123486.2,m³,SRC-LH-GODEOK2026,공고문 정화대상 표 합계 (비드프로 게재본),data/v2/cost_references.csv?ref_id=LH_GODEOK_2026#soil_m3,false
+V2-WASH_EFF-CAL-LOW,정화기준 미달 폐기물 발생비율 20%대 상한(29%)에 맞춘 실효 제거율,68.4,%,SRC-DNEWS-JH2016,scripts/calibrate_wash_eff.py (실적 JH_B_FAIL_PCT로 보정),data/v2/method_params.csv?param_id=WASH_EFF#low,false
+V2-WASH_EFF-CAL-HIGH,정화기준 미달 폐기물 발생비율 20%대 하한(20%)에 맞춘 실효 제거율,76.3,%,SRC-DNEWS-JH2016,scripts/calibrate_wash_eff.py (실적 JH_B_FAIL_PCT로 보정),data/v2/method_params.csv?param_id=WASH_EFF#high,false
+V2-AS_COUNTER_STD,비소 1지역 대책기준,75,mg/kg,SRC-LAW-SOILRULE-BYL7,별표 7 표 3. 비소 1지역,data/v2/general_params.csv?param_id=AS_COUNTER_STD#value,false
+V2-RISK_NOTICE_DAYS,위해성평가서 공고 기간,20,일,SRC-LAW-SOILRULE-RA,제19조의3제8항,data/v2/general_params.csv?param_id=RISK_NOTICE_DAYS#value,false
+V2-OFFSITE_REVIEW_DAYS,반출정화계획서 적정통보 기한,10,일,SRC-LAW-SOILRULE19,제19조의2제2항,data/v2/general_params.csv?param_id=OFFSITE_REVIEW_DAYS#value,false

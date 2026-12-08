@@ -52,10 +52,13 @@ def test_disposal_always_meets_and_deeper_soil_costs_more():
     zones, mp, costs, general, o = _setup()
     deep, *_ = _setup(depth=o["DEPTH_M"] * 2)
     combo = {"Z1": "F", "Z2": "F", "Z3": "F"}
-    lax = {**o, "DEADLINE_MONTHS": 1e6}
+    lax = {**o, "DEADLINE_MONTHS": 1e6, "OFFSITE_OK": 1}                   # 반출정화 사유가 인정된 경우
     s1 = est.simulate(zones, combo, mp, costs, general, lax, n=300)
     s2 = est.simulate(deep, combo, mp, costs, general, {**lax, "DEPTH_M": o["DEPTH_M"] * 2}, n=300)
     assert s1["met"].all()
+    no = est.simulate(zones, combo, mp, costs, general, {**lax, "OFFSITE_OK": 0}, n=300)
+    assert not no["met"].any()                                             # 사유가 없으면 반출로는 기준 달성으로 보지 않는다
+    assert o["OFFSITE_OK"] == 0                                            # 기본값: 장항은 법정 반출 사유에 해당하지 않음
     assert abs(np.median(s2["cost"]) / np.median(s1["cost"]) - 2) < 1e-6   # 같은 단가 뽑기, 물량 두 배
 
 
@@ -64,7 +67,13 @@ def test_stabilization_needs_risk_based_approval():
     combo = {"Z1": "B", "Z2": "B", "Z3": "B"}
     no = est.simulate(zones, combo, mp, costs, general, {**o, "RISK_BASED_OK": 0, "DEADLINE_MONTHS": 1e6}, n=200)
     yes = est.simulate(zones, combo, mp, costs, general, {**o, "RISK_BASED_OK": 1, "DEADLINE_MONTHS": 1e6}, n=200)
-    assert not no["met"].any() and yes["met"].all()
+    all_below = all(float(np.max(z.conc_mgkg)) <= o["AS_COUNTER_STD"] for z in zones)
+    # 위해성 기반 경로라도 정화목표는 대책기준을 넘을 수 없다 (위해성평가 지침) → 대책기준 초과 칸이 있는 구역은 안정화로 불가
+    assert not no["met"].any() and yes["met"].all() == all_below
+    low = {z.zone_id: "B" for z in zones if float(np.max(z.conc_mgkg)) <= o["AS_COUNTER_STD"]}
+    if low:
+        ok = est.simulate(zones, low, mp, costs, general, {**o, "RISK_BASED_OK": 1, "DEADLINE_MONTHS": 1e6}, n=200)
+        assert ok["met"].all()
 
 
 def test_more_equipment_never_lengthens_schedule():

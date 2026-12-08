@@ -75,8 +75,12 @@ def test_reduces_to_static_rate_model_without_weather_or_limits():
     last_wash = np.argmax(res["curves"]["W"] >= t - 1e-6, axis=1)      # 불합격분 반출은 그다음 날
     assert np.array_equal(last_wash, days)
     assert (np.nanmax(res["clean"], axis=1) <= days + 1).all()
-    # 장항 정화단가는 기준까지 정화한 사업비 단가라 불합격토 반출비를 따로 더하지 않는다 (costing.wash_covers_reject)
-    expect = sum(z.volume_m3 for z in zs[:2]) * res["uc"]["WASH"]
+    # 장항 정화단가에는 세립분 처분비만 들어 있다고 보고, 기준 초과 조립분은 반출 단가로 더한다 (costing.wash_covers_fines)
+    e = np.rint(res["e_site"] / ps.EFF_STEP) * ps.EFF_STEP
+    expect = 0.0
+    for z in zs[:2]:
+        coarse = eff.wash_reject_fraction(z.conc_mgkg, STD, e, res["w_fine"]) - res["w_fine"]
+        expect = expect + z.volume_m3 * res["uc"]["WASH"] + coarse * z.volume_m3 * o["SOIL_BD"] * res["uc"]["DISP"]
     assert np.allclose(res["direct"], expect, rtol=1e-6)
     assert np.array_equal(res["cost"], res["direct"])                    # 총사업비 단가라 일반관리비를 다시 곱하지 않는다
     assert res["totals"]["hauled"].min() > 0                             # 불합격토는 그래도 실제로 실어 낸다 (트럭·시간)
@@ -92,8 +96,12 @@ def test_frtr_basis_charges_wash_rejects_at_haul_price():
         expect += z.volume_m3 * res["uc"]["WASH"] + fail * z.volume_m3 * o["SOIL_BD"] * res["uc"]["DISP"]
     assert np.allclose(res["direct"], expect, rtol=1e-6)                 # 불합격 비율 표가 float32
     jh, _, _ = _run({"Z1": "D", "Z2": "D", "Z3": "F"}, **WASH_FREE)
-    assert np.allclose(jh["direct"], (zs[0].volume_m3 + zs[1].volume_m3) * jh["uc"]["WASH"]
-                       + zs[2].volume_m3 * o["SOIL_BD"] * jh["uc"]["DISP"], rtol=1e-6)   # 장항: 반출 공법 흙만 반출비
+    ej = np.rint(jh["e_site"] / ps.EFF_STEP) * ps.EFF_STEP
+    expect_jh = zs[2].volume_m3 * o["SOIL_BD"] * jh["uc"]["DISP"]
+    for z in zs[:2]:                                                     # 장항: 세립분은 단가에 포함, 기준 초과 조립분만 반출비
+        coarse = eff.wash_reject_fraction(z.conc_mgkg, STD, ej, jh["w_fine"]) - jh["w_fine"]
+        expect_jh = expect_jh + z.volume_m3 * jh["uc"]["WASH"] + coarse * z.volume_m3 * o["SOIL_BD"] * jh["uc"]["DISP"]
+    assert np.allclose(jh["direct"], expect_jh, rtol=1e-6)
 
 
 def test_more_plants_finish_sooner_and_lower_rain_threshold_finishes_later():

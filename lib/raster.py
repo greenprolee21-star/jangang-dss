@@ -47,8 +47,21 @@ def image_url(values: np.ndarray, kind: str, alpha: int = 190, up: int = 3) -> s
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def class_image_url(classes: np.ndarray, colors: dict, alpha: int = 200) -> str:
-    """정수 구역 격자(0 = 칠하지 않음) → 반투명 PNG. colors = {구역 번호: (R, G, B)}."""
+def smooth_classes(classes: np.ndarray, up: int = 4) -> np.ndarray:
+    """정수 격자를 up배 잘게 나눠 경계의 계단을 사선으로 다듬는다 (화면 표시용, 계산 격자는 그대로).
+
+    구역마다 0/1 지도를 3차 보간으로 늘린 뒤 가장 큰 값의 구역을 고른다. 칸 중심은 늘 원래 구역이라
+    외딴 칸 하나도 사라지지 않고(둥근 점으로 남음), 경계만 둥근 선이 된다.
+    """
+    keys = np.unique(classes)
+    stack = np.stack([zoom((classes == k).astype(np.float32), up, order=3, grid_mode=True, mode="nearest")
+                      for k in keys])
+    return keys[stack.argmax(axis=0)]
+
+
+def class_image_url(classes: np.ndarray, colors: dict, alpha: int = 200, up: int = 4) -> str:
+    """정수 구역 격자(0 = 칠하지 않음) → 반투명 PNG. colors = {구역 번호: (R, G, B)}. 경계는 smooth_classes로 다듬는다."""
+    classes = smooth_classes(classes, up) if up > 1 else classes
     h, w = classes.shape
     img = np.zeros((h, w, 4), np.uint8)
     for k, rgb in colors.items():

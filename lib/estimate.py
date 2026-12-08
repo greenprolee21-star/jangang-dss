@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from lib import bid as bidm
+from lib import legal
 from lib import costing, efficiency as eff, schedule
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "v2"
@@ -93,9 +94,9 @@ def simulate(zones, combo: dict, mp, costs, general, opts: dict, n: int = 2000, 
         v, t = z.volume_m3, z.volume_m3 * bd
         if m == "D":
             fail = eff.wash_reject_fraction(z.conc_mgkg, std, e_wash, w_fine)    # 세립분 + 기준 초과 조립분
-            c = v * uc["WASH"]                       # 불합격토 처리비: 장항 정화단가에는 들어 있다 (costing.wash_covers_reject)
-            if not costing.wash_covers_reject(opts.get("COST_BASIS", "JANGHANG")):
-                c = c + fail * t * uc["DISP"]
+            # 불합격토 반출비: 기준 초과 조립분은 늘 반출 단가로, 세립분은 장항 단가에 들어 있다고 본다 (costing.wash_covers_fines)
+            charged = fail - w_fine if costing.wash_covers_fines(opts.get("COST_BASIS", "JANGHANG")) else fail
+            c = v * uc["WASH"] + charged * t * uc["DISP"]
             g["D"] += schedule.months_by_rate(t, wash_rate, opts["HOURS_PER_DAY"] * opts.get("WASH_SHIFTS", 1),
                                               opts["DAYS_PER_MONTH"], opts["WASH_UNITS"])
             g["F"] += schedule.months_by_rate(fail * t, opts["DISP_RATE_T_HR"], opts["HOURS_PER_DAY"],
@@ -103,6 +104,7 @@ def simulate(zones, combo: dict, mp, costs, general, opts: dict, n: int = 2000, 
             note = fail
         elif m == "F":
             c = t * uc["DISP"]
+            met &= bool(opts.get("OFFSITE_OK", 0))       # 반출정화는 법정 사유(시행규칙 제19조)가 인정될 때만 (general_params)
             g["F"] += schedule.months_by_rate(t, opts["DISP_RATE_T_HR"], opts["HOURS_PER_DAY"],
                                               opts["DAYS_PER_MONTH"], opts["DISP_UNITS"])
             note = np.zeros(n)
@@ -110,7 +112,7 @@ def simulate(zones, combo: dict, mp, costs, general, opts: dict, n: int = 2000, 
             c = v * uc["STAB"]
             g["B"] += schedule.months_by_rate(t, stab_rate, opts["HOURS_PER_DAY"],
                                               opts["DAYS_PER_MONTH"], opts["STAB_UNITS"])
-            met &= bool(opts.get("RISK_BASED_OK", 0))
+            met &= legal.b_allowed(z.conc_mgkg, opts)      # 위해성 기반 경로 + 구역 전체가 대책기준 이하 (lib/legal.py)
             note = np.zeros(n)
         elif m == "C":
             c = z.area_ha * 1e4 * FT2_PER_M2 * uc["PHYTO"]           # 면적 단가 ($/ft² → 원/ft²) × 면적
@@ -122,10 +124,13 @@ def simulate(zones, combo: dict, mp, costs, general, opts: dict, n: int = 2000, 
             raise ValueError(m)
         direct += c
         parts.append({"zone_id": z.zone_id, "method": m, "cost": c, "note": note})
-    dur = schedule.total_months([v for v in g.values() if np.any(v)], opts["MOBILIZATION_MONTHS"], n)
+    used = {combo.get(z.zone_id) for z in zones if z.volume_m3 > 0}
+    dur = schedule.total_months([v for v in g.values() if np.any(v)],
+                                opts["MOBILIZATION_MONTHS"] + legal.admin_months(used, opts), n)   # + 착공 전 법정 절차 최소 기간
+    std_met = met.copy()                                   # 기준 달성 (기한은 따지지 않음)
     met &= dur <= opts["DEADLINE_MONTHS"]
     return {"cost": direct, "direct": direct, "months": dur, "late": dur - opts["DEADLINE_MONTHS"],
-            "met": met, "groups": g, "parts": parts, "e_wash": e_wash, "r_phyto": r_phyto,
+            "met": met, "std_met": std_met, "groups": g, "parts": parts, "e_wash": e_wash, "r_phyto": r_phyto,
             "w_fine": w_fine}
 
 

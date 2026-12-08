@@ -43,8 +43,8 @@
 식생 정착: 식재 후 VEG_ESTABLISH_MONTHS 개월이 지나면 '식생 정착'으로 본다(피복률을 직접 계산하지 않음).
 범위 밖: 오염물질의 지하수 이동은 넣지 않았다.
 원가: 처리한 날에 단가 × 물량을 쌓는다. 단가는 총사업비 단가라 일반관리비를 다시 곱하지 않는다(cost.md E9, cost = direct).
-  세척 불합격토(세립분·슬러지 + 기준 초과 조립분)의 반출비는 단가 기준이 FRTR일 때만 더한다. 장항 정화단가는 기준까지 정화한
-  사업비 단가라 이미 들어 있다(costing.wash_covers_reject). 반출 트럭·시간(물리적 흐름)은 두 경우 모두 그대로 센다.
+  세척 불합격토 반출비: 기준 초과 조립분은 늘 반출 단가로 센다. 세립분·슬러지는 FRTR 기준에서만 더하고, 장항 정화단가에는
+  들어 있다고 본다(costing.wash_covers_fines). 반출 트럭·시간(물리적 흐름)은 두 경우 모두 그대로 센다.
 계수 출처·가정: data/v2/process_params.csv, docs/DATA_PROVENANCE.md 7.4절.
 """
 import bisect
@@ -55,7 +55,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from lib import costing, efficiency as eff, estimate as est, field
+from lib import costing, efficiency as eff, estimate as est, field, legal
 
 DATA = est.DATA
 SUPPORTED = ("D", "F", "B", "C")
@@ -388,7 +388,8 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
 
     n_days = int(p["MAX_YEARS"] * 365.25)
     dates, work = calendar(n_days, p["START_MONTH"], opts["DAYS_PER_WEEK"], bool(p["HOLIDAYS_ON"]))
-    mob = int(round(opts["MOBILIZATION_MONTHS"] * DAYS_PER_MONTH_CAL))
+    mob = int(round(opts["MOBILIZATION_MONTHS"] * DAYS_PER_MONTH_CAL
+                    + legal.admin_days(set(units.method.tolist()), opts)))    # + 착공 전 법정 절차 최소 기간 (lib/legal.py)
     active = work.copy()
     active[:mob] = False
     rain, cold, wyear = weather_stops(weather, R, n_days, p["START_MONTH"], p, rng)
@@ -424,8 +425,8 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     failD = units.fail[isX][isD]
     sd = p["WASH_BATCH_SD"]
 
-    E, W, stock, queue, Qin, H, back, vpile, cost, qF, HF = (np.zeros(R) for _ in range(11))   # qF = 반출 대기 중 반출 공법 흙, HF = 그 흙의 반출 누계
-    charge_reject = not costing.wash_covers_reject(basis)    # 장항 정화단가에는 세척 불합격토 처리비가 들어 있다
+    E, W, stock, queue, Qin, H, back, vpile, cost, qF, HF, qC = (np.zeros(R) for _ in range(12))   # qF = 반출 대기 중 반출 공법 흙, HF = 그 흙의 반출 누계, qC = 반출 대기 중 기준 초과 조립분
+    fines_in_price = costing.wash_covers_fines(basis)       # 장항 정화단가에는 세립분 처분비만 들어 있다고 본다 (조립분 불합격은 반출 단가)
     v_in = np.zeros((n_days + v_lag + 1, R))                  # 날마다 검증 결과가 나오는 처리토 (t)
     cnt = {k: np.zeros(R, int) for k in ("work", "rain", "exc_full", "plant_starved", "plant_blocked", "pile_full")}
     rec = {k: [] for k in ("E", "W", "Qin", "H", "back", "stock", "queue", "vpile", "cost")}
@@ -435,11 +436,13 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
             # 1) 반출
             h = np.where(ok, np.minimum(queue, haul_day), 0.0)
             hF = np.where(queue > EPS, h * qF / np.maximum(queue, EPS), 0.0)      # 실은 흙 중 반출 공법 흙 (섞여 있다고 봄)
+            hC = np.where(queue > EPS, h * qC / np.maximum(queue, EPS), 0.0)      # 실은 흙 중 기준 초과 조립분
             queue -= h
             qF = np.maximum(qF - hF, 0.0)
+            qC = np.maximum(qC - hC, 0.0)
             HF += hF
             H += h
-            cost += (h if charge_reject else hF) * uc["DISP"]
+            cost += (hF + hC if fines_in_price else h) * uc["DISP"]
             # 2) 세척 (야적장 흙을 먼저 쌓인 것부터)
             if UD:
                 cap = np.where(wok, wash_day, 0.0)
@@ -461,6 +464,7 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
                     if not (amt > EPS).any():
                         break
                     bad = amt * f
+                    qC += amt * (1 - w_fine) * failD[u, col]          # 그중 기준 초과 조립분 (세립분 제외)
                     queue += bad
                     Qin += bad
                     vpile += amt - bad
@@ -678,9 +682,15 @@ def simulate(units: Units, opts: dict, mp, costs, general, p: dict, weather: pd.
     if UCn:
         remain += (units.area_ha[isC].sum() - planted_ha) * 1e4 * est.FT2_PER_M2 * uc["PHYTO"]
     known = ~unresolved                                                            # 실패 블록의 처리 방법·비용은 모른다
-    if charge_reject:                                                              # FRTR: 안 씻은 흙의 불합격토 반출비는 모른다
-        known &= (Wf >= totalD - EPS) | (totalD <= 0)
-        remain += np.maximum(cur["queue"][:, -1] - qF, 0.0) * uc["DISP"]           # 이미 나온 불합격토 중 남은 반출
+    if UD:
+        # 이미 나온 불합격토 중 아직 안 실은 것 + 아직 안 씻은 흙에서 나올 불합격토(그 회차 세척률의 기댓값, 배치 흔들림 제외)
+        left = qC if fines_in_price else np.maximum(cur["queue"][:, -1] - qF, 0.0)
+        tonD = np.diff(cumD)
+        unwashed = np.clip(cumD[1:][:, None] - Wf[None, :], 0.0, tonD[:, None])          # (블록, 회차)
+        col_site = np.rint(np.clip(e_site, 0, EFF_GRID[-1]) / EFF_STEP).astype(int)
+        coarse_f = (1 - w_fine)[None, :] * failD[:, col_site].astype(float)              # 블록별 기준 초과 조립분 비율
+        future = (unwashed * (coarse_f if fines_in_price else w_fine[None, :] + coarse_f)).sum(axis=0)
+        remain += (left + future) * uc["DISP"]
     completion = np.where(known, spent + np.where(miss, remain, 0.0), np.nan)
     cost_status = np.where(~known, "undetermined", np.where(miss, "estimated_remaining", "complete"))
     unpriced = []

@@ -8,7 +8,8 @@
   탄소 = 경유 + 전력 (lib/energy.py)
 찾는 방법
   1. 병목 따라가기: 지금 계획에서 장비 하나씩(+1 조·기, 또는 2교대) 늘린 후보를 모두 평가하고, 지체상금을 뺀 비용
-     1원당 P80 공기가 가장 많이 주는 후보로 옮긴다. P80이 0.5개월 넘게 줄지 않으면 멈춘다. 각 걸음에서 늘린 장비가 그때의 병목이다
+     1원당 P80 공기가 가장 많이 주는 후보로 옮긴다(P80을 0.5개월 넘게 줄이는 후보 중에서). 그런 후보가 없고 기한 안 준공 확률이
+     목표보다 낮으면 확률을 1원당 가장 많이 올리는 후보로 옮긴다. 둘 다 없으면 멈춘다. 각 걸음에서 늘린 장비가 그때의 병목이다
   2. 지나온 모든 계획에서 (총비용, P80 공기)의 파레토 앞면을 고르고, 그 계획들을 더 많은 반복으로 다시 계산한다
   3. 추천: 기한 안 준공 확률이 목표 이상인 계획 중 총비용이 가장 낮은 것. 목표를 맞추는 계획이 없으면 가장 빠른 계획
      (P80이 가장 짧은 것, 같으면 총비용이 낮은 것. 그 P80이 이 장비 범위에서 가능한 기한이다)
@@ -46,6 +47,8 @@ def evaluate(plan: dict, units, opts, p, mp, costs, general, weather, n_runs: in
     en = energy.account(res, oo, pp, e, f, tariff)
     mo = res["months"]
     done = np.isfinite(mo)
+    tot = res["totals"]
+    off = (np.asarray(tot["hauled"], float) + np.asarray(tot["switched_ton"], float)) / max(float(units.ton.sum()), 1e-9)
     # 공통 분위수(ps.pq): 전체 N회, 미완료·원가 미정은 맨 뒤 → 그 순위면 inf (= 상한 초과 / 미정)
     return {**plan, "runs": res["runs"], "months_p50": ps.pq(mo, .5), "months_p80": ps.pq(mo, .8),
             "on_time": ps.on_time_share(res), "unfinished": float((~done).mean()),
@@ -53,7 +56,8 @@ def evaluate(plan: dict, units, opts, p, mp, costs, general, weather, n_runs: in
             "cost_undetermined": float(np.isnan(tc["total"]).mean()),
             "direct_p50": ps.pq(res["cost"], .5), "extra_p50": float(np.median(tc["extra"])),
             "penalty_p50": float(np.median(tc["penalty"])), "co2_p50": float(np.median(en["co2_t"])),
-            "mwh_p50": float(np.median(en["mwh"])), "elec_p50": float(np.median(en["elec_krw"]))}
+            "mwh_p50": float(np.median(en["mwh"])), "elec_p50": float(np.median(en["elec_krw"])),
+            "offsite_p50": float(np.median(off))}       # 부지 밖으로 나간 흙 ÷ 정화할 흙 전체 (하루 단위 계산, 회차 중앙값)
 
 
 def shortening(base: dict, c: dict) -> float:
@@ -146,15 +150,35 @@ def optimize(start: dict, units, opts, p, mp, costs, general, weather, bid_won: 
             if not np.isfinite(dc):                     # 원가 미정 후보는 싸다고 보지 않는다
                 dc = np.inf if not np.isfinite(c["cost_p50"]) else -np.inf
             return dm / max(dc, 1e6) if dc > 0 else dm * 1e3
-        k, best = max(cands, key=lambda c: gain(c[1]))
-        if not improves(base, best):
+        # 공기를 실제로 줄이는(0.5개월 넘게) 후보 중에서 1원당 단축이 가장 큰 것으로 옮긴다 (2026-12-07). 예전에는 1원당 단축이
+        # 가장 큰 후보 하나만 보고, 그 후보가 0.5개월을 못 줄이면 크게 줄이는 다른 장비(예: 세척 플랜트)가 있어도 멈췄다.
+        better = [(kk, c) for kk, c in cands if improves(base, c)]
+        if better:
+            k, best = max(better, key=lambda c: gain(c[1]))
+        elif base["on_time"] < target:
+            # P80은 더 줄지 않지만 기한 안 준공 확률이 목표보다 낮으면, 확률을 올리는 장비를 늘린다 (2026-12-07).
+            # 예: 안정화 실패 회차가 꼬리를 만들어 P80이 멈춰도 안정화 조를 늘리면 기한 안에 끝나는 회차가 늘어난다.
+            # 반복 수가 적은 거르기 단계의 흔들림을 쫓지 않도록 2회차(2/n) 넘게 오른 후보만 본다.
+            def on_gain(c):
+                d_on = c["on_time"] - base["on_time"]
+                dc = (c["cost_p50"] - c["penalty_p50"]) - (base["cost_p50"] - base["penalty_p50"])
+                if not np.isfinite(dc):
+                    dc = np.inf if not np.isfinite(c["cost_p50"]) else -np.inf
+                return d_on / max(dc, 1e6) if dc > 0 else d_on * 1e3
+            up = [(kk, c) for kk, c in cands if c["on_time"] > base["on_time"] + 2.0 / n_screen - 1e-9]
+            if not up:
+                break
+            k, best = max(up, key=lambda c: on_gain(c[1]))
+        else:
             break
         cur = {kk: best[kk] for kk in KEYS}
         path.append({"step": step, "changed": LABEL[k], **best})
     allp = pd.DataFrame([v for (key, n), v in seen.items() if n == n_screen])
     allp["front"] = pareto(allp)
     allp["front_co2"] = pareto(allp, "cost_p50", "months_p80", "co2_p50")   # 탄소까지 본 앞면 (정책 모드가 탄소로 고를 후보)
-    keep = allp["front"] | allp["front_co2"]
+    allp["_late"] = 1 - allp["on_time"]
+    allp["front_on"] = pareto(allp, "cost_p50", "months_p80", "_late")      # 기한 안 준공 확률까지 본 앞면 (P80이 같아도 확률이 높은 계획)
+    keep = allp["front"] | allp["front_co2"] | allp["front_on"]
     final = pd.DataFrame([ev({k: int(r[k]) for k in KEYS}, n_final) for _, r in allp[keep].iterrows()])
     if progress:
         progress(1.0)
