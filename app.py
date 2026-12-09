@@ -8,6 +8,7 @@
 v1 대시보드는 app_v1.py로 보존했다 (streamlit run app_v1.py).
 """
 import contextlib
+import html as _hx
 import io
 import json
 from pathlib import Path
@@ -523,6 +524,99 @@ def cand_table(rec: dict, zones_: list) -> pd.DataFrame:
     })
 
 
+# ---------------- 표 대신 쓰는 부품 (2026-12-08): ①처럼 구역은 색, 공법·장비는 이모지로 ----------------
+M_ICON = {"D": "🧪", "F": "🚛", "B": "🧱", "C": "🌿"}
+EQ_ICON = {"세척": "🧪", "굴착": "⛏️", "반출": "🚛", "안정화": "🧱", "되메움": "🚜", "2교대": "🌙"}
+
+
+def zchip(zid: str, text: str) -> str:
+    """구역 색 칩 (① 구역 목록과 같은 색)."""
+    c = ZCOLOR.get(zid, "#9ca3af")
+    return f'<span class="zchip" style="background:{c}2e;border-color:{c}a6">{text}</span>'
+
+
+def plan_chips(combo: dict) -> str:
+    """구역별 공법 = 구역 색 칩 + 공법 이모지. combo = {구역: 공법 코드}."""
+    return "".join(zchip(z, f"{ZMAP[z].name.split(' · ')[0]} {M_ICON[m]} {M_SHORT[m]}") for z, m in combo.items() if z in ZMAP)
+
+
+def eq_icons(text: str) -> str:
+    """'세척 5기 · 굴착 7조 …' 앞에 장비 이모지를 붙인다."""
+    out = []
+    for seg in str(text).split(" · "):
+        ic = next((v for k, v in EQ_ICON.items() if seg.startswith(k)), "")
+        out.append(f"{ic} {_hx.escape(seg)}".strip())
+    return " · ".join(out)
+
+
+def mcell(value: str, unit: str, label: str, tone: str = "") -> str:
+    """수치 칸: 큰 숫자 + 단위, 아래 이름. tone = ok(초록)·warn(빨강)."""
+    return f'<div class="met {tone}"><b>{value}<small>{unit}</small></b><span>{label}</span></div>'
+
+
+def bar_table(df: pd.DataFrame, bars: dict, fmt: dict | None = None, raw: tuple = (), na: str = "–") -> str:
+    """막대가 든 표: bars = {열: 'low'|'high'|''}. 그 열의 칸 뒤에 막대를 깔고, 'low'면 가장 작은 값,
+    'high'면 가장 큰 값을 초록으로 표시한다. 막대 길이: ''는 0부터 값 크기, 'low'·'high'는 후보끼리 비교라 가장 작은 값
+    ~ 가장 큰 값을 12~100%로 (값이 비슷해도 차이가 보이게, 숫자는 그대로 적는다). raw = HTML을 그대로 넣을 열."""
+    fmt = fmt or {}
+    stat = {}
+    for c, b in bars.items():
+        v = pd.to_numeric(df[c], errors="coerce").to_numpy(float)
+        f = v[np.isfinite(v)]
+        stat[c] = (float(np.abs(f).max()) if len(f) else 0.0,
+                   (float(f.min()) if b == "low" else float(f.max())) if len(f) > 1 and b else None,
+                   (float(f.min()), float(f.max())) if len(f) > 1 and b else None)
+    head = "".join(f"<th>{_hx.escape(str(c))}</th>" for c in df.columns)
+    body = []
+    for _, r in df.iterrows():
+        tds = []
+        for c in df.columns:
+            v = r[c]
+            if c in bars:
+                x = pd.to_numeric(v, errors="coerce")
+                if pd.isna(x) or not np.isfinite(x):
+                    tds.append(f'<td class="bc"><div class="cb"><span>{na}</span></div></td>')
+                    continue
+                mx, best, rng_ = stat[c]
+                best_cls = " best" if best is not None and x == best else ""
+                if rng_ is not None and rng_[1] > rng_[0]:
+                    w = 12 + 88 * (x - rng_[0]) / (rng_[1] - rng_[0])
+                else:
+                    w = abs(x) / mx * 100 if mx > 0 else 0
+                tds.append(f'<td class="bc"><div class="cb{best_cls}"><i style="width:{w:.0f}%">'
+                           f'</i><span>{fmt.get(c, "{:,.0f}").format(x)}</span></div></td>')
+            elif c in raw:
+                tds.append(f"<td>{v}</td>")
+            else:
+                tds.append(f"<td>{'' if not isinstance(v, str) and pd.isna(v) else _hx.escape(str(v))}</td>")
+        body.append("<tr>" + "".join(tds) + "</tr>")
+    return f'<div class="dtab bt"><table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+
+
+def cand_cards(rec: dict, zones_: list) -> str:
+    """하루 단위로 다시 계산한 후보 (cand_table과 같은 값)를 카드로: 순위(★ = 추천), 구역 색 칩 + 공법 이모지, 장비, 수치 6개."""
+    d = rec["dyn"]
+    zc = [z.zone_id for z in zones_ if z.volume_m3 > 0]
+    tgt = rec.get("target", float("nan"))
+    out = []
+    for _, r in d.iterrows():
+        rk = int(r["2단계 순위"])
+        cost, p80, ot, off, co2 = (float(r[k]) for k in ("최종 원가(억)", "최종 P80", "최종 기한 준수", "내보내는 흙", "_co2"))
+        mets = "".join([
+            mcell(f"{cost:,.0f}" if np.isfinite(cost) else "미정", "억" if np.isfinite(cost) else "", "드는 돈"),
+            mcell(f"{p80:,.0f}" if np.isfinite(p80) else "상한 초과", "개월" if np.isfinite(p80) else "", "끝나는 시점",
+                "warn" if not np.isfinite(p80) or p80 > deadline else "ok"),
+            mcell(f"{ot:.0%}", "", "기한 안 준공", ("ok" if ot >= tgt else "warn") if np.isfinite(tgt) else ""),
+            mcell(f"{float(r['달성 확률(1단계)']):.0%}", "", "기준 달성"),
+            mcell(f"{off:.0%}" if np.isfinite(off) else "–", "", "내보내는 흙"),
+            mcell(f"{co2 / 1e4:,.1f}" if np.isfinite(co2) else "–", "만 t" if np.isfinite(co2) else "", "탄소"),
+        ])
+        out.append(f'<div class="cand{" on" if rk == 1 else ""}"><div class="rk">{"★" if rk == 1 else rk}</div>'
+                   f'<div><div>{plan_chips({z: r[z] for z in zc})}</div><div class="eq">{eq_icons(r["최종 장비"])}</div></div>'
+                   f'<div class="mets">{mets}</div></div>')
+    return '<div class="cands">' + "".join(out) + "</div>"
+
+
 def _fleet_text(plan: dict, used: set) -> str:
     """3단계 장비 계획 (쓰는 공법의 장비만)."""
     out = []
@@ -541,7 +635,7 @@ def recommend(mode: str, dkey: tuple) -> dict:
 
     위쪽 추천과 '다른 방법과 비교' 카드가 같은 값을 쓰도록 한 곳에서 계산한다. 단계마다 캐시된 함수
     (decision_table·dyn_summary·opt_run)를 쓰므로 같은 조건으로 다시 부르면 바로 나온다.
-    반환: win(2단계 1등 배정), dyn(2단계 표), plan(3단계 장비 계획 값), met(목표 충족), target, front, n_evaluated, used_min.
+    반환: win(2단계 1등 배정), dyn(2단계 표), plan(3단계 장비 계획 값), mcell(목표 충족), target, front, n_evaluated, used_min.
     """
     opts_items, depth_m, src = dkey[0], dkey[1], dkey[2]
     O = dict(opts_items)
@@ -1158,11 +1252,16 @@ def render_caution():
                     "border-radius:3px;margin-top:6px}.fl .bar i{display:block;height:100%;background:var(--accent);"
                     "border-radius:3px}.fl.bn .bar i{background:var(--red)}.arr{align-self:center;color:var(--mute)}</style>"
                     '<div class="flow">' + '<span class="arr">→</span>'.join(flow) + "</div>", unsafe_allow_html=True)
-        tbl = kpi.drop(columns=["key"]).copy()
-        tbl["가동률"] = tbl["가동률"].map(lambda v: f"{v:.0%}" if np.isfinite(v) else "")
-        for c_ in [c for c in tbl.columns if c not in ("공정", "하루 능력", "가동률", "앞 대기")]:
-            tbl[c_] = tbl[c_].map(lambda v: f"{v:,.0f}" if isinstance(v, (int, float)) and np.isfinite(v) else "")
-        table(tbl.fillna(""), hide_index=True, use_container_width=True)
+        # 공정 이름에 장비 이모지 + 병목 배지, 수치 칸은 막대 (가동률은 %로)
+        ST_ICON = {"exc": "⛏️", "wash": "🧪", "verify": "🔬", "haul": "🚛", "stab": "🧱", "phyto": "🌿", "backfill": "🚜",
+                   "plant": "🌱", "estab": "🌳", "prep": "🏗️"}
+        tbl = kpi.copy()
+        tbl["공정"] = [f'{ST_ICON.get(k_, "")} <b>{_hx.escape(str(n_))}</b>'
+                     + (' <span class="tag2 no">병목</span>' if k_ == bn else "") for k_, n_ in zip(kpi["key"], kpi["공정"])]
+        tbl["가동률"] = tbl["가동률"] * 100
+        tbl = tbl.drop(columns=["key"]).rename(columns={"가동률": "가동률 (%)"})
+        num_c = [c for c in tbl.columns if c not in ("공정", "하루 능력", "앞 대기")]
+        st.markdown(bar_table(tbl, {c: "" for c in num_c}, raw=("공정",), na=""), unsafe_allow_html=True)
         cap("가동률 = 그 공정이 시작해서 끝날 때까지 실제로 처리한 양 ÷ (하루 능력 × 날씨로 쉬지 않은 작업일). 가장 높은 공정이 "
             "병목이고, 병목 앞에 흙이 쌓이고 뒤 공정은 놉니다(대기열 모형, Ioannou 2023 · Le Boudec & Thiran). 막힘 = 뒤 공정의 "
             "저장 공간이 차서 멈춘 날, 굶음 = 앞에서 흙이 안 와서 논 날, 논 날 = 일할 수 있었는데 처리량이 0인 날. 앞 대기 최대 = "
@@ -1251,19 +1350,30 @@ def render_caution():
                 args = (tuple(sorted(combo.items())), order, tuple(sorted(pv.items())), tuple(sorted(O6.items())), conc_src,
                         depth)
                 base = stage_whatif(*args, "", bid_won)
+                LV_ICON = {"exc": "⛏️", "wash": "🧪", "shift": "🌙", "haul": "🚛", "stab": "🧱", "backfill": "🚜"}
                 rows = []
                 for lv in levers:
                     alt = stage_whatif(*args, lv, bid_won)
                     dm = base["months_p80"] - alt["months_p80"]
                     dc = (alt["cost_p50"] - alt["penalty_p50"]) - (base["cost_p50"] - base["penalty_p50"])
-                    rows.append({"바꾼 것": LV_TXT[lv],
-                                 "준공 P80 (개월)": f"{fmt_m(alt['months_p80'])} ({-dm:+.1f})" if np.isfinite(dm) else fmt_m(alt["months_p80"]),
-                                 "기한 안 준공": f"{alt['on_time']:.0%} ({(alt['on_time'] - base['on_time']) * 100:+.0f}%p)",
-                                 "지체상금 뺀 비용 (억)": f"{dc / 1e8:+,.1f}",
-                                 "1개월 당기는 데 (억)": (f"{dc / 1e8 / dm:,.1f}" if dc > 0 else "추가 비용 없음")
-                                 if np.isfinite(dm) and dm > 0.05 else "당겨지지 않음",
-                                 "탄소 (t)": f"{alt['co2_p50'] - base['co2_p50']:+,.0f}"})
-                table(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+                    dot = alt["on_time"] - base["on_time"]
+                    dco2 = alt["co2_p50"] - base["co2_p50"]
+                    fast = np.isfinite(dm) and dm > 0.05
+                    # 바뀐 값만 크게: 줄면 초록 ▼, 늘면 빨강 ▲ (공기·비용·탄소는 줄수록, 기한 안 준공은 오를수록 좋다)
+                    rows.append(
+                        f'<div class="cand" style="grid-template-columns:36px minmax(0,1fr);row-gap:8px">'
+                        f'<div class="rk" style="font-size:17px">{LV_ICON[lv]}</div><div><b>{LV_TXT[lv]}</b>'
+                        f'<div class="eq">{"1개월 당기는 데 " + (f"{dc / 1e8 / dm:,.1f}억" if dc > 0 else "추가 비용 없음") if fast else "당겨지지 않음"}</div></div>'
+                        '<div class="mets" style="grid-column:1 / -1;grid-template-columns:repeat(4,minmax(0,1fr))">'
+                        + mcell(f"{'▼' if dm > 0.05 else '▲' if dm < -0.05 else ''}{abs(dm):.1f}" if np.isfinite(dm) else fmt_m(alt["months_p80"]),
+                              "개월", f"준공 P80 → {fmt_m(alt['months_p80'])}개월",
+                              "ok" if np.isfinite(dm) and dm > 0.05 else "warn" if np.isfinite(dm) and dm < -0.05 else "")
+                        + mcell(f"{dot * 100:+.0f}", "%p", f"기한 안 준공 → {alt['on_time']:.0%}",
+                              "ok" if dot > 0.005 else "warn" if dot < -0.005 else "")
+                        + mcell(f"{dc / 1e8:+,.1f}", "억", "비용 (지체상금 제외)", "warn" if dc > 0 else "ok" if dc < 0 else "")
+                        + mcell(f"{dco2:+,.0f}", "t", "탄소", "warn" if dco2 > 0.5 else "ok" if dco2 < -0.5 else "")
+                        + "</div></div>")
+                st.markdown('<div class="cands">' + "".join(rows) + "</div>", unsafe_allow_html=True)
                 cap(f"지금 계획(P80 {fmt_m(base['months_p80'])}개월, 기한 안 {base['on_time']:.0%})과 장비 하나만 다른 계획을 "
                     "같은 난수(같은 날씨 연도·효율·단가)로 100회씩 계산해 차이만 봤어요(공통 난수, Glasserman & Yao 1992). '1개월 "
                     "당기는 데'는 공기를 줄이는 비용 기울기(Siemens 1971 CPM 공기-비용 절충)예요. 비용 = 처리 원가 + 계획 차액(공기 "
@@ -1289,9 +1399,12 @@ def render_caution():
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
                 step = max(1, int(np.ceil(len(c2) / 8)))
                 chk = c2.iloc[step::step]
-                table(pd.DataFrame({"개월": chk["month"], "경보선 P10 (m³)": chk["p10"].round(-2),
-                                           "계획 P50 (m³)": chk["p50"].round(-2), "전체 대비 (P50)": chk["pct_p50"].map("{:.0%}".format)}),
-                             hide_index=True, use_container_width=True, height=min(320, 36 + 35 * len(chk)))
+                st.markdown(bar_table(pd.DataFrame({"개월": [f"{int(m_)}개월" for m_ in chk["month"]],
+                                                    "경보선 P10 (m³)": chk["p10"].round(-2).to_numpy(),
+                                                    "계획 P50 (m³)": chk["p50"].round(-2).to_numpy(),
+                                                    "전체 대비 (P50, %)": (chk["pct_p50"] * 100).to_numpy()}),
+                                      {"경보선 P10 (m³)": "", "계획 P50 (m³)": "", "전체 대비 (P50, %)": ""}),
+                            unsafe_allow_html=True)
                 cap("공사가 시작되면 매달 실제 누적 처리량을 이 표와 비교해요. 실적이 경보선(P10, 반복 10번 중 9번은 이보다 많이 처리) "
                     "아래면 계획의 나쁜 쪽 10%에 든 것이라 장비·순서를 다시 계산할 때예요. P10을 경보선으로 쓰는 것은 이 화면의 "
                     "약속(가정)이에요.")
@@ -1321,12 +1434,17 @@ def render_caution():
                         '<div class="kvbox">' + "".join(items) + "</div>", unsafe_allow_html=True)
         if sk == "wash":
             wt = pd.read_csv(est.DATA / "janghang_wash_test.csv")
-            table(pd.DataFrame({"토양": wt["soil"], "토성": wt["texture"], "pH": wt["ph"], "처음 비소 (mg/kg)": wt["as_init_mgkg"],
-                                       "2시간 세척": wt["eff_2h_pct"].map("{:g}%".format),
-                                       "24시간 담근 뒤 1시간": wt["eff_soak24h_pct"].map("{:g}%".format),
-                                       "1시간 × 3회": wt["eff_3x1h_pct"].map("{:g}%".format),
-                                       "담근 뒤 1지역 기준 충족": wt["meets_region1_after_soak"]}),
-                         hide_index=True, use_container_width=True)
+            # 제거율 3가지 = 막대 (가장 높은 값 초록), 기준 충족 = 배지
+            st.markdown(bar_table(pd.DataFrame({
+                "토양": [f"<b>{_hx.escape(str(s_))}</b> <span class=zt>{_hx.escape(str(t_))} · pH {p_:g}</span>"
+                       for s_, t_, p_ in zip(wt["soil"], wt["texture"], wt["ph"])],
+                "처음 비소 (mg/kg)": wt["as_init_mgkg"], "2시간 세척 (%)": wt["eff_2h_pct"],
+                "24시간 담근 뒤 1시간 (%)": wt["eff_soak24h_pct"], "1시간 × 3회 (%)": wt["eff_3x1h_pct"],
+                "담근 뒤 1지역 기준": [f'<span class="tag2 {"ok" if str(v_) == "예" else "no"}">{"충족" if str(v_) == "예" else "초과"}</span>'
+                                 for v_ in wt["meets_region1_after_soak"]]}),
+                {"처음 비소 (mg/kg)": "", "2시간 세척 (%)": "high", "24시간 담근 뒤 1시간 (%)": "high", "1시간 × 3회 (%)": "high"},
+                fmt={"처음 비소 (mg/kg)": "{:,.1f}", "2시간 세척 (%)": "{:g}", "24시간 담근 뒤 1시간 (%)": "{:g}",
+                     "1시간 × 3회 (%)": "{:g}"}, raw=("토양", "담근 뒤 1지역 기준")), unsafe_allow_html=True)
             cap("임진우 외 2014 (지하수토양환경 19(4)), 장항 매입구역 논·밭·임야 흙, 0.5 M 인산암모늄 · pH 6 · 고액비 1:5 실험실 "
                 "결과. 비소 제거율이에요. 논 흙만 담근 뒤 세척으로 1지역 기준(25 mg/kg)을 맞췄어요(예상 21.1 mg/kg). 실규모 재현은 "
                 "파일럿으로 확인해야 해요(Seo 외 2008 실규모 사례).", show="장항 흙 세척 시험")
@@ -1351,14 +1469,14 @@ def render_caution():
             v = show[crit_cols].to_numpy(float)
             v = np.where(np.isnan(v), np.inf, v)
             front = [not any((v[j] <= v[i]).all() and (v[j] < v[i]).any() for j in range(len(v)) if j != i) for i in range(len(v))]
-            show.insert(1, "모든 지표에서 지지 않음", ["✓" if f else "" for f in front])
+            # 순서 이름 옆에 '지금'·'모든 지표에서 지지 않음' 배지, 수치 칸은 막대(짧을수록 좋음, 가장 좋은 값 초록)
+            show["굴착 순서"] = [
+                f"<b>{_hx.escape(ps.ORDER_SHORT[o_])}</b><br>" + ('<span class="tag2 now">지금</span>' if o_ == order else "")
+                + ('<span class="tag2 ok">✓ 모든 지표에서 지지 않음</span>' if f else "")
+                for o_, f in zip(odf["order"], front)]
             fmt = {c: "{:,.1f}" for c in ["준공 P50", "준공 P80", "비소가 남아 있는 기간 (가중, 개월)", "가장 높은 구역 정화 (개월)"]}
-            fmt.update({c: "{:,.0f}" for c in ["장비 이동 (km)", "떨어진 곳으로 옮김 (회)", "물길 재오염 노출", "바람 재오염 노출",
-                                               "원가 P50 (억)"]})
-            table(show.style.format(fmt, na_rep="상한 초과")
-                         .highlight_min(subset=crit_cols + ["준공 P50", "가장 높은 구역 정화 (개월)", "떨어진 곳으로 옮김 (회)"],
-                                        color="#e0f2fe"),
-                         hide_index=True, use_container_width=True)
+            st.markdown(bar_table(show, {c: "low" for c in show.columns if c != "굴착 순서"}, fmt=fmt, raw=("굴착 순서",),
+                                  na="상한 초과"), unsafe_allow_html=True)
             if odf["months_p80"].notna().any():
                 best = odf.loc[odf["months_p80"].idxmin()]
                 cur_ = odf.set_index("order").loc[order]
@@ -1642,16 +1760,31 @@ if page == PAGES[0]:
                 f'</div>')
         st.markdown(f'<div class="mgrid">{"".join(cards_html)}</div>', unsafe_allow_html=True)
     with t4:
-        table(cand_table(REC, zones), hide_index=True, use_container_width=True, height=BOX - 40)
+        with st.container(height=BOX - 40, border=False):
+            st.markdown(cand_cards(REC, zones), unsafe_allow_html=True)
         cap(f"구역 × 공법 {len(PLAN_METHODS) ** len(zcols)}가지를 물량 ÷ 속도로 빠르게 걸러 상위 {TOP_K}개만 하루 단위로 다시 계산하고 장비 계획까지 "
             "맞춘 값입니다. 1위가 위 추천과 같습니다.")
     with t5:
-        table(front.assign(**{"총비용(억)": (front["cost_p50"] / 1e8).round(0),
-                                     "준공 P80(개월)": front["months_p80"].round(1),
-                                     "기한 안 준공": front["on_time"].map("{:.0%}".format),
-                                     "탄소(t)": front["co2_p50"].round(0)})[
-            ["wash", "shift", "exc", "haul", "backfill", "stab", "총비용(억)", "준공 P80(개월)", "기한 안 준공", "탄소(t)"]]
-            .rename(columns=opt_mod.LABEL), hide_index=True, use_container_width=True, height=BOX - 40)
+        # 파레토 앞면의 장비 계획들: 장비는 이모지 칩, 수치는 칸. ★ = 위 추천 장비 계획
+        _keys = ("wash", "shift", "exc", "haul", "backfill", "stab")
+        _fr = []
+        for _, r in front.iterrows():
+            is_rec = all(int(r[k]) == int(plan[k]) for k in _keys)
+            eq = (([f"🧪 세척 {int(r['wash'])}기"] + (["🌙 2교대"] if int(r["shift"]) >= 2 else [])) if "D" in _used else [])
+            eq += ([f"⛏️ 굴착 {int(r['exc'])}조", f"🚛 반출 {int(r['haul'])}조"] if _used & {"D", "F", "B"} else [])
+            eq += ([f"🧱 안정화 {int(r['stab'])}조"] if "B" in _used else []) + [f"🚜 되메움 {int(r['backfill'])}조"]
+            m80, cst = float(r["months_p80"]), float(r["cost_p50"])
+            _fr.append(
+                f'<div class="cand{" on" if is_rec else ""}"><div class="rk">{"★" if is_rec else "·"}</div>'
+                f'<div>{"".join(f"<span class=zchip>{e}</span>" for e in eq)}</div><div class="mets" '
+                f'style="grid-template-columns:repeat(4,minmax(0,1fr))">'
+                + mcell(f"{cst / 1e8:,.0f}" if np.isfinite(cst) else "미정", "억" if np.isfinite(cst) else "", "총비용")
+                + mcell(f"{m80:,.1f}" if np.isfinite(m80) else "상한 초과", "개월" if np.isfinite(m80) else "", "끝나는 시점",
+                      "warn" if not np.isfinite(m80) or m80 > deadline else "ok")
+                + mcell(f"{float(r['on_time']):.0%}", "", "기한 안 준공", "ok" if float(r["on_time"]) >= target else "warn")
+                + mcell(f"{float(r['co2_p50']) / 1e4:,.1f}", "만 t", "탄소") + "</div></div>")
+        with st.container(height=BOX - 40, border=False):
+            st.markdown('<div class="cands">' + "".join(_fr) + "</div>", unsafe_allow_html=True)
 # ---------------- ③ 공법별 기준 달성 ----------------
 elif page == PAGES[2]:
     st.markdown(ui.heading("구역마다 어떤 공법이 통할까?",
@@ -1664,22 +1797,73 @@ elif page == PAGES[2]:
     w_f = eff.draws(mp.loc["WASH_FINES", "low"], mp.loc["WASH_FINES", "high"], n_mc, rng) / 100   # 세립분·슬러지 비율
     w_mid = float(mp.loc["WASH_FINES", ["low", "high"]].mean()) / 100
     yrs_by_zone = {}
-    rows = []
+    zcols_html = []
+    wash_good, wash_bad, ph_good, b_tags = [], [], [], []
     for z in ACTIVE:
         fail = eff.wash_reject_fraction(z.conc_mgkg, STD_AS, e, w_f)
         sub = z.conc_mgkg[:: max(1, len(z.conc_mgkg) // 1500)]
         yrs = eff.phyto_years(sub, STD_AS, r, D["SOIL_BD"], depth).max(axis=1)
         yrs_by_zone[z.zone_id] = yrs
-        rows.append({"구역": z.name,
-                     "🧪 세척: 씻어서 되메우는 흙": f"{1 - np.median(fail):.0%}",
-                     "🧪 세척: 그래도 반출되는 흙 (10~90%)": f"{np.quantile(fail, .1):.0%} ~ {np.quantile(fail, .9):.0%}",
-                     "🚛 반출처리": "전량 부지 밖 처리 · " + ("반출 사유 인정" if offsite_ok else "법정 반출 사유 필요"),
-                     "🌿 고사리: 기준까지 (년)": f"{np.median(yrs):,.0f}",
-                     f"🌿 고사리: {deadline}개월 안 달성": f"{(yrs * 12 <= deadline).mean():.0%}",
-                     "🧱 안정화": "총농도 그대로 · " + (("위해성 기반 목표로 인정" if float(np.max(z.conc_mgkg)) <= D["AS_COUNTER_STD"]
-                                                     else f"대책기준({D['AS_COUNTER_STD']:g}) 초과 칸이 있어 불가") if risk_ok
-                                                    else "위해성평가 기반 경로에서만")})
-    table(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        keep, ph_ok = 1 - float(np.median(fail)), float((yrs * 12 <= deadline).mean())
+        b_ok = risk_ok and float(np.max(z.conc_mgkg)) <= D["AS_COUNTER_STD"]
+        c = ZCOLOR[z.zone_id]
+        nm, ds = (z.name.split(" · ") + [""])[:2]
+        (wash_good if keep >= 0.5 else wash_bad).append(nm)
+        if ph_ok >= 0.5:
+            ph_good.append(nm)
+        if risk_ok:
+            b_tags.append(f'<span class="tag2 {"ok" if b_ok else "no"}">{_hx.escape(nm)} '
+                          + ("위해성 기반 목표로 인정" if b_ok else f"대책기준({D['AS_COUNTER_STD']:g}) 초과 칸이 있어 불가")
+                          + "</span>")
+        # 구역 = ①과 같은 색 띠 + 판정 한 줄, 공법 = 이모지 줄. 세척은 되메움(초록)·반출(빨강) 비율 막대
+        verdict = (f'<span class="tag2 ok">🧪 씻으면 대부분 되메움</span>' if keep >= 0.5
+                   else f'<span class="tag2 no">🧪 씻어도 절반 넘게 반출</span>')
+        zcols_html.append(
+            f'<div class="zcol" style="border-top:4px solid {c}"><div class="zh" style="background:{c}14">'
+            f'<div class="zn">{nm}</div><div class="zd">{ds} · {z.volume_m3 / 1e4:,.1f}만 m³</div>'
+            f'<div style="margin-top:6px">{verdict}</div></div>'
+            f'<div class="mline"><div class="mi">🧪</div><div class="mb"><div class="mt">토양세척</div>'
+            f'<div class="mv">{keep:.0%}<small>씻어서 되메움</small></div>'
+            f'<div class="split"><i style="width:{keep * 100:.0f}%;background:#4ade80"></i>'
+            f'<i style="width:{(1 - keep) * 100:.0f}%;background:#fca5a5"></i></div>'
+            f'<div class="t-meta">그래도 반출되는 흙 {np.quantile(fail, .1):.0%} ~ {np.quantile(fail, .9):.0%} (10~90%)</div></div></div>'
+            f'<div class="mline"><div class="mi">🌿</div><div class="mb"><div class="mt">고사리 식물정화</div>'
+            f'<div class="mv">{np.median(yrs):,.0f}년<small>기준까지</small></div>'
+            f'<span class="tag2 {"ok" if ph_ok >= 0.5 else "no"}">{deadline}개월 안 달성 {ph_ok:.0%}</span></div></div></div>')
+
+    def _zjoin(names):
+        """['구역 1', '구역 2'] → '구역 1·2'"""
+        if names and all(n.startswith("구역 ") for n in names):
+            return "구역 " + "·".join(n[3:] for n in names)
+        return " · ".join(names)
+
+    # 이 화면의 결론 한 줄 (위 카드 값에서 만든 문장)
+    lead = []
+    if wash_good:
+        lead.append(f"<b>{_zjoin(wash_good)}</b>는 씻으면 대부분 되메울 수 있어요")
+    if wash_bad:
+        lead.append(f"<b>{_zjoin(wash_bad)}</b>는 씻어도 절반 넘게 반출돼요")
+    lead.append("고사리는 어느 구역도 기한 안에 끝나지 않아요" if not ph_good
+                else f"고사리는 <b>{_zjoin(ph_good)}</b>만 기한 안에 끝날 가능성이 높아요")
+    st.markdown('<div style="font-size:15.5px;font-weight:600;color:var(--ink);margin:0 0 10px">'
+                + " · ".join(lead) + "</div>", unsafe_allow_html=True)
+    st.markdown(f'<div class="zmx" style="grid-template-columns:repeat({len(zcols_html)},minmax(0,1fr))">'
+                + "".join(zcols_html) + "</div>", unsafe_allow_html=True)
+    # 반출·안정화는 구역과 상관없이 같은 조건이라 카드 밖 공통 줄 하나로
+    b_full = ("안정화(B)는 생물학적접근성 비소를 29~86% 낮추지만(장항 토양 실험, 철 기반) 총농도는 "
+              "그대로입니다. 정화기준은 우려기준이며(토양환경보전법 시행령 제10조), 위해성평가 결과를 정화 수준에 반영하려면 "
+              "사전검증과 사후관리가 필요합니다(법 제15조의5, 위해성평가 지침). 장항 송림숲은 이 절차를 거쳐 12만 8,263 m³에 "
+              "안정화·복토·식생을 적용했습니다(한국환경공단 2017). 석탄재+탄산칼슘 같은 알칼리 개량제는 장항 토양에서 "
+              "오히려 +138~+375% 늘린 사례가 있습니다(안진성 외 2017).")
+    b_tag_html = " ".join(b_tags) if risk_ok else '<span class="tag2 no">위해성평가 승인이 있어야 기준 달성</span>'
+    st.markdown(
+        '<div class="zmx" style="grid-template-columns:repeat(2,minmax(0,1fr))">'
+        '<div class="zcol"><div class="mline"><div class="mi">🚛</div><div class="mb"><div class="mt">반출처리 · 모든 구역</div>'
+        '<div class="mv">전량 부지 밖 처리</div><span class="tag2 ' + ("ok" if offsite_ok else "no") + '">'
+        + ("반출 사유 인정" if offsite_ok else "법정 반출 사유 필요") + '</span></div></div></div>'
+        f'<div class="zcol" title="{_hx.escape(b_full, quote=True)}"><div class="mline"><div class="mi">🧱</div>'
+        '<div class="mb"><div class="mt">안정화 · 모든 구역 <span class="ii">ⓘ</span></div>'
+        f'<div class="mv">총농도는 그대로</div>{b_tag_html}</div></div></div></div>', unsafe_allow_html=True)
     cap("세척: 조립분 비소 제거율(문헌 범위) × 칸 농도로 칸마다 기준 통과 여부를 보고, 세립분·슬러지(투입의 "
         f"{mp.loc['WASH_FINES', 'low']:g}~{mp.loc['WASH_FINES', 'high']:g}%)는 늘 반출로 센다. 고사리: 제거량(kg/ha·년) 범위로 "
         "구역에서 가장 높은 칸이 기준에 닿는 햇수. 효율 범위 안 어디든 같은 가능성으로 본 균등분포는 가정. 장비 수와 공기는 ①·② 화면.")
@@ -1687,11 +1871,16 @@ elif page == PAGES[2]:
     c1, c2 = st.columns(2)
     with c1:
         fig = go.Figure()
-        grid = np.linspace(mp.loc["WASH_EFF", "low"], mp.loc["WASH_EFF", "high"], 60)
-        for z in ACTIVE:
+        e_lo, e_hi = float(mp.loc["WASH_EFF", "low"]), float(mp.loc["WASH_EFF", "high"])
+        grid = np.linspace(min(e_lo, 55.0), max(e_hi, 80.0), 80)      # 참고 띠(약 60%)까지 선이 닿게 넓혀 그린다
+        n_act = len(ACTIVE)
+        for i, z in enumerate(ACTIVE):
             color = ZCOLOR[z.zone_id]
+            # 값이 같은 구역(예: 구역 1·2 모두 85%)은 선이 겹쳐 앞 구역이 가려진다 → 앞 구역일수록 굵게 깔아 테두리처럼 보이게
             fig.add_trace(go.Scatter(x=grid, y=1 - eff.wash_reject_fraction(z.conc_mgkg, STD_AS, grid, w_mid),
-                                     name=z.name, mode="lines", line=dict(color=color, width=3)))
+                                     name=z.name, mode="lines", line=dict(color=color, width=3 + 2.5 * (n_act - 1 - i))))
+        fig.add_vrect(x0=e_lo, x1=e_hi, fillcolor="rgba(107,114,128,.10)", line_width=0,
+                      annotation_text="계산에 쓴 범위", annotation_position="top left")
         fig.add_vrect(x0=58, x1=62, fillcolor="rgba(45,212,191,.15)", line_width=0,
                       annotation_text="장항 현장 플랜트 약 60%", annotation_position="top left")
         # 축 제목을 쓰면 좁은 칸에서 눈금·범례와 겹쳐 글자가 깨진다. 제목 한 줄에 뜻을 담는다
@@ -1699,12 +1888,13 @@ elif page == PAGES[2]:
                           title=dict(text="조립분 비소 제거율(%)별 투입 흙 중 되메움 가능 비율", font=dict(size=14)),
                           xaxis_title=None, yaxis_title=None,
                           legend=dict(orientation="h", yanchor="top", y=-0.14, x=0, font=dict(size=11)),
-                          yaxis=dict(tickformat=".0%", range=[0, 1.02]))
+                          yaxis=dict(tickformat=".0%", range=[0, 1.2], tickvals=[0, .5, 1]))   # 100% 위 여백 = 띠 이름표 자리
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
         cap("입도 분리 물질수지: 세립분·슬러지는 반출(투입의 "
             f"{mp.loc['WASH_FINES', 'low']:g}~{mp.loc['WASH_FINES', 'high']:g}%, Boskalis 상용 플랜트 매립 비율 · 그림은 중앙값 "
             f"{w_mid:.0%}), 남은 조립분은 산 세척 뒤 칸 농도 × (1 − 제거율)이 기준 이하면 되메움(조립분 농도 = 칸 농도, 가정). "
-            "제거율 하한 30.1%: Cho et al.(2020) 2 mm 초과 조립분 황산 단독 · 상한 70.5%: 같은 논문 황산·인산 혼합산 (장항 인근 표토, 실험실) · "
+            f"계산에 쓴 범위 {e_lo:g}~{e_hi:g}%: 장항 매입구역 실적 '기준 미달 폐기물 20%대'(대한경제 2016)에 맞춘 실효 제거율 "
+            "(실험실 1회 세척 30.1~70.5%, Cho et al. 2020보다 높음) · "
             "현장 약 60%: Kim et al.(2012) 장항 현장 플랜트 실트질토 조립분 인산 세척. 구역별 입도분포는 [미확인].")
     with c2:
         fig = go.Figure()
@@ -1712,8 +1902,10 @@ elif page == PAGES[2]:
             color = ZCOLOR[z.zone_id]
             fig.add_trace(go.Box(x=yrs_by_zone[z.zone_id], name=z.name.split(" · ")[0], marker_color=color,
                                  boxpoints=False))
-        fig.add_vline(x=deadline / 12, line=dict(color="#6b7280", dash="dash"),
-                      annotation_text=f"기한 {deadline / 12:.1f}년")
+        fig.add_vline(x=deadline / 12, line=dict(color="#6b7280", dash="dash"))
+        # 로그 축에서 annotation의 x는 log10 값이라 add_vline(annotation_text=…)은 엉뚱한 곳(10^3년)에 글자를 둔다
+        fig.add_annotation(x=np.log10(deadline / 12), xref="x", y=1, yref="paper", text=f"기한 {deadline / 12:.1f}년",
+                           showarrow=False, xanchor="left", yanchor="bottom", font=dict(size=11, color="#6b7280"))
         fig.update_layout(height=190, margin=dict(l=46, r=12, t=40, b=36),
                           title=dict(text="고사리 식물정화로 기준에 닿는 햇수 (년 · 로그 눈금)", font=dict(size=14)),
                           xaxis_title=None, xaxis_type="log", showlegend=False,
@@ -1722,19 +1914,13 @@ elif page == PAGES[2]:
         cap("제거량 0.35~5 kg/ha·년: Kohda et al.(2022, 일본 8년 현장) ~ Matzen et al.(2022, 미국 4년 현장), 초록만 "
                    "확인. 해마다 같은 양을 빼낸다고 가정. 한국 노지 월동 생존율 10% 미만(오훈근 외 2007)이라 해마다 다시 "
                    "심어야 하며 그 비용은 빠져 있음.")
-    note("안정화(B)는 총농도를 줄이지 않아요 · 위해성평가 승인이 있어야 기준 달성",
-         "안정화(B)는 생물학적접근성 비소를 29~86% 낮추지만(장항 토양 실험, 철 기반) 총농도는 "
-         "그대로입니다. 정화기준은 우려기준이며(토양환경보전법 시행령 제10조), 위해성평가 결과를 정화 수준에 반영하려면 "
-         "사전검증과 사후관리가 필요합니다(법 제15조의5, 위해성평가 지침). 장항 송림숲은 이 절차를 거쳐 12만 8,263 m³에 "
-         "안정화·복토·식생을 적용했습니다(한국환경공단 2017). 석탄재+탄산칼슘 같은 알칼리 개량제는 장항 토양에서 "
-         "오히려 +138~+375% 늘린 사례가 있습니다(안진성 외 2017).", tone="info")
 
 # ---------------- ④ 조합 비교 ----------------
 elif page == PAGES[3]:
     # ① 최적 공정과 같은 계산(recommend): 빠른 어림으로 거른 상위 후보만 하루 단위로 다시 계산 → 1위 = ① 추천·비교 카드 (동적 값만)
     st.markdown(ui.heading("추천 후보 비교",
                             f"구역 × 공법 {len(PLAN_METHODS) ** len(ACTIVE)}가지를 빠르게 걸러, 기준(비용·기간·정책)마다 상위 {TOP_K}개만 하루 단위로 "
-                            "다시 계산하고 장비까지 맞췄어요. ✓ 표시가 ① 화면의 추천과 같은 공정이에요."),
+                            "다시 계산하고 장비까지 맞췄어요. ★ 표시가 ① 화면의 추천과 같은 공정이에요."),
                 unsafe_allow_html=True)
     dkey4 = PLAN_DKEY
     with st.spinner("후보 공정을 하루 단위로 계산하는 중… (처음 한 번, 1~3분)"):
@@ -1758,10 +1944,8 @@ elif page == PAGES[3]:
                       xaxis_title=None, yaxis_title=None, legend=dict(orientation="h", y=1.18, x=0.55))
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
     for k, R in recs4.items():
-        tb = cand_table(R, zones)
-        tb.insert(0, "", ["✓" if i == 1 else "" for i in tb["순위"]])
-        st.markdown(f'<div class="sec-h">{dc.MODES[k]["label"]}</div>', unsafe_allow_html=True)
-        table(tb.drop(columns=["순위"]), hide_index=True, use_container_width=True)
+        st.markdown(f'<div class="sec-h"><span style="color:{MODE_COLOR[k]}">●</span> {dc.MODES[k]["label"]}</div>'
+                    + cand_cards(R, zones), unsafe_allow_html=True)
     cap(f"1단계는 물량 ÷ 속도로 {len(PLAN_METHODS) ** len(ACTIVE)}가지를 빠르게 어림해 기준마다 상위 {TOP_K}개를 고르고, 2·3단계는 그 후보만 하루 단위 "
         "상세 시뮬레이션(장항 30년 일강수, 공휴일, 야적장·대기장 용량, 장비 공유, 검증 대기)으로 장비 계획을 최적화해 다시 계산한다. "
         "드는 돈 = 처리 원가 + 장비 유휴비 + 지체상금 중앙값, 끝나는 시점 = P80. 같은 공정이라도 기준마다 장비 계획이 달라 값이 다를 수 있다.")
@@ -1831,7 +2015,9 @@ elif page == PAGES[4]:
                 fig.add_trace(go.Scatter(x=[amount, amount], y=[0, 1], mode="lines", yaxis="y2", name=rr.label,
                                          line=dict(color=color, dash="dot", width=2),
                                          hovertemplate=f"{rr.label}<br>{unit:,.0f}원/m³ → {amount:,.0f}억<extra></extra>"))
-                ref_rows.append({"국내 사례": rr.label, "원/m³": f"{unit:,.0f}", "이번 물량 환산(억)": f"{amount:,.0f}"})
+                ref_rows.append({"국내 사례": f'<span style="color:{color}">●</span> {_hx.escape(str(rr.label))}',
+                                 "원/m³": unit,
+                                 "이번 물량 환산(억)": amount})
             fig.update_layout(height=158, margin=dict(l=46, r=12, t=38, b=34),
                               title=dict(text="원가 분포(가로 억 원 · 세로 반복 횟수)와 국내 사례 단가 환산액",
                                          font=dict(size=14)),
@@ -1839,7 +2025,9 @@ elif page == PAGES[4]:
                               yaxis2=dict(overlaying="y", range=[0, 1], visible=False))
             st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
             with st.expander("국내 사례 단가로 환산한 금액"):
-                table(pd.DataFrame(ref_rows), hide_index=True, use_container_width=True)
+                # 점 색 = 위 그래프의 점선 색. 막대 = 이번 물량 환산액 크기
+                st.markdown(bar_table(pd.DataFrame(ref_rows), {"원/m³": "", "이번 물량 환산(억)": ""}, raw=("국내 사례",)),
+                            unsafe_allow_html=True)
             cap("점선 = 국내 사례의 원/m³ × 이번 물량 (사례 단가는 사업비·계약·설계 단가라 일반관리비를 다시 곱하지 않음). "
                 "용산은 폐기물 포함 수주액 ÷ (오염토+폐기물), 장항은 "
                        "2012 계획 추정(약 2,000억 ÷ 94.3만 m³), 나머지는 국내 유류 부지 설계 단가(이재영 외 2016). 오염물질·연도가 "
@@ -2332,20 +2520,29 @@ elif page == PAGES[1]:
         fig.update_layout(height=360, xaxis_title="착공 후 준공까지 (개월, 되메움·정지 완료 기준)",
                           yaxis_title="반복 횟수", showlegend=False)
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-        q = [ps.fmt_q(ps.pq(mo, x)) for x in (.1, .5, .8, .9)]
-        table(pd.DataFrame([{"P10": q[0], "P50 (중앙값)": q[1], "P80": q[2], "P90": q[3],
-                             "기한 안 준공 확률": f"{on_time:.0%}", "상한 안 미완료": f"{unfinished:.0%}"}]),
-              hide_index=True, use_container_width=True)
+        q = [ps.pq(mo, x) for x in (.1, .5, .8, .9)]
+        _qm = lambda v, lab: mcell(ps.fmt_q(v), "개월" if np.isfinite(v) else "", lab,
+                                 "" if not np.isfinite(v) else "ok" if v <= deadline else "warn")
+        st.markdown('<div class="cand" style="grid-template-columns:minmax(0,1fr)"><div class="mets">'
+                    + _qm(q[0], "P10 · 10번 중 1번") + _qm(q[1], "P50 · 중앙값") + _qm(q[2], "P80 · 10번 중 8번")
+                    + _qm(q[3], "P90 · 10번 중 9번")
+                    + mcell(f"{on_time:.0%}", "", f"기한 {deadline}개월 안 준공", "ok" if on_time >= 0.8 else "warn")
+                    + mcell(f"{unfinished:.0%}", "", "상한 안 미완료", "warn" if unfinished > 0 else "") + "</div></div>",
+                    unsafe_allow_html=True)
         cap("P80 = 10번 중 8번은 그 안에 끝나는 기간이에요.")
     with t4:
         bd = O2["SOIL_BD"]
         fig = go.Figure()
+        cap_lines = {}                                   # 용량이 같은 저장소는 선·이름표 하나로 (겹쳐서 글자가 깨지지 않게)
         for key, name, color, capv in (("stock", "야적장 (세척 대기)", "#F59F00", stock_cap),
                                        ("queue", "반출 대기장", "#f472b6", queue_cap),
                                        ("vpile", "처리토 적치장 (검증 대기)", "#2dd4bf", PP["TREATED_PILE_CAP_M3"])):
             qd = res["q"][key]
             fig.add_trace(go.Scatter(x=qd["month"], y=qd["p50"] / bd, name=name, line=dict(color=color, width=3)))
-            fig.add_hline(y=capv, line=dict(color=color, dash="dot"), annotation_text=f"{name} 용량")
+            cap_lines.setdefault(float(capv), (color, []))[1].append(name.split(" (")[0])
+        for capv, (color, names) in cap_lines.items():
+            fig.add_hline(y=capv, line=dict(color=color, dash="dot"),
+                          annotation_text=" · ".join(names) + f" 용량 {capv:,.0f} m³")
         fig.update_layout(height=300, xaxis_title="착공 후 개월 (그달 첫날 값)", yaxis_title="쌓인 흙 (m³, 중앙값)",
                           legend=dict(orientation="h", y=-0.25))
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
@@ -2386,11 +2583,11 @@ elif page == PAGES[1]:
         yd = np.minimum(np.round(np.arange(0, max_m / 12 + 2) * 365.25).astype(int), cc.shape[1] - 1)
         yearly = np.diff(cc[:, yd], axis=1)
         keep = yearly.max(axis=0) > 0
-        table(pd.DataFrame({"착공 후": [f"{k + 1}년차" for k in range(yearly.shape[1])],
-                                   "P10(억)": np.quantile(yearly, .1, axis=0) / 1e8,
-                                   "중앙값(억)": np.median(yearly, axis=0) / 1e8,
-                                   "P90(억)": np.quantile(yearly, .9, axis=0) / 1e8})[keep].round(0),
-                     hide_index=True, use_container_width=True)
+        _yr = pd.DataFrame({"착공 후": [f"{k + 1}년차" for k in range(yearly.shape[1])],
+                            "중앙값(억)": np.median(yearly, axis=0) / 1e8,
+                            "10~90% 범위(억)": [f"{a:,.0f} ~ {b:,.0f}" for a, b in
+                                              zip(np.quantile(yearly, .1, axis=0) / 1e8, np.quantile(yearly, .9, axis=0) / 1e8)]})[keep]
+        st.markdown(bar_table(_yr, {"중앙값(억)": ""}), unsafe_allow_html=True)      # 막대 = 해마다 들어가는 돈 (중앙값)
         st.markdown("**지체상금·손실 확률**")
         bid_eok = st.number_input("계약금액 (억 원)", 1, 1000000, int(round((cost_mid if np.isfinite(cost_mid) else float(np.median(res["spent_cost"]))) / 1e8 * 1.1)),
                                   help="기본값은 완공 예상원가 중앙값 × 1.1 (임의 시작값). ⑤ 화면의 입찰가와 같은 뜻")
@@ -2446,11 +2643,15 @@ elif page == PAGES[1]:
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
         pr = en["price_per_kwh"]
         st.markdown("**장비 계획에 따른 비용 차액**")
-        table(pd.DataFrame([
-            {"항목": "공기 차이 간접비 (제73조①)", "억 원": "미산정 (기준 공기 근거 없음)"},
-            {"항목": "장비 유휴비 (날씨가 아니라 공정 때문에 논 작업일, 제73조⑤)", "억 원": f"{med(tcost['idle']) / 1e8:,.1f}"},
-            {"항목": "지체상금 (계약금액은 '기성·지체상금' 탭)", "억 원": f"{med(tcost['penalty']) / 1e8:,.1f}"},
-        ]), hide_index=True, use_container_width=True)
+        _kvr = lambda ic, lab, val: (f'<div class="row kv"><div class="ic" style="width:30px;height:30px;min-width:30px;font-size:16px">'
+                                     f'{ic}</div><div class="tx"><div class="tt">{lab}</div></div><div class="vl">{val}</div></div>')
+        st.markdown('<div class="kvbox">'
+                    + _kvr("🏢", "공기 차이 간접비 <span class=zt>제73조①</span>",
+                           '<span class="tag2">미산정 · 기준 공기 근거 없음</span>')
+                    + _kvr("💤", "장비 유휴비 <span class=zt>공정 때문에 논 작업일 · 제73조⑤</span>",
+                           f"{med(tcost['idle']) / 1e8:,.1f}억")
+                    + _kvr("⏰", "지체상금 <span class=zt>계약금액은 '기성·지체상금' 탭</span>",
+                           f"{med(tcost['penalty']) / 1e8:,.1f}억") + "</div>", unsafe_allow_html=True)
         cap("반입·반출비, 현장 관리비, 일반관리비는 단가(총사업비 ÷ 물량)에 이미 들어 있어 더하지 않는다(장항 235,660원/m³ × "
             "128,263 m³ = 기존 공법 사업비 302억 원, 한국환경공단 2017; FRTR RACER 단가는 마크업 포함). 계획끼리는 차액만 본다: "
             "공기 차이 간접비는 단가의 기준 공기 근거가 없어 넣지 않았다(미산정, 0원이라는 뜻 아님). "
@@ -2531,16 +2732,26 @@ elif page == PAGES[1]:
                 fig.update_layout(height=350, xaxis_title="총비용 중앙값 (억 원, 지체상금 포함)", yaxis_title="준공 P80 (개월)",
                                   legend=dict(orientation="h", y=-0.25))
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-                show = path.assign(**{"계획": [fmt_plan(r) for _, r in path.iterrows()],
-                                      "준공 P80(개월)": path["months_p80"].round(1),
-                                      "기한 안 준공": path["on_time"].map("{:.0%}".format),
-                                      "총비용(억)": (path["cost_p50"] / 1e8).round(0),
-                                      "계획 차액(억)": (path["extra_p50"] / 1e8).round(0),
-                                      "탄소(t)": path["co2_p50"].round(0)})
                 st.markdown("**걸음마다 늘린 장비 (= 그때의 병목)**")
-                table(show[["step", "changed", "계획", "준공 P80(개월)", "기한 안 준공", "총비용(억)", "계획 차액(억)",
-                                   "탄소(t)"]].rename(columns={"step": "걸음", "changed": "늘린 장비"}),
-                             hide_index=True, use_container_width=True)
+                # 걸음 = 번호 동그라미, 늘린 장비 = 이모지, 수치 = 칸 (공기는 앞 걸음보다 줄면 초록)
+                CH_ICON = {"세척 플랜트": "🧪", "세척 2교대": "🌙", "굴착 조": "⛏️", "반출 조": "🚛", "되메움 조": "🚜",
+                           "안정화 조": "🧱", "시작": "🚩"}
+                steps_html, prev = [], None
+                for _, r in path.iterrows():
+                    m80, cst = float(r["months_p80"]), float(r["cost_p50"])
+                    tone = "" if prev is None or not (np.isfinite(m80) and np.isfinite(prev)) else "ok" if m80 < prev - 0.05 else ""
+                    steps_html.append(
+                        f'<div class="cand" style="grid-template-columns:36px minmax(200px,1.2fr) minmax(0,3fr)">'
+                        f'<div class="rk">{int(r["step"])}</div><div><b>{CH_ICON.get(r["changed"], "")} {_hx.escape(str(r["changed"]))}'
+                        f'{"" if r["changed"] == "시작" else " +1"}</b><div class="eq">{eq_icons(fmt_plan(r).replace("기·", "기 · "))}</div></div>'
+                        '<div class="mets" style="grid-template-columns:repeat(5,minmax(0,1fr))">'
+                        + mcell(f"{m80:,.1f}" if np.isfinite(m80) else "상한 초과", "개월" if np.isfinite(m80) else "", "준공 P80", tone)
+                        + mcell(f"{float(r['on_time']):.0%}", "", "기한 안 준공")
+                        + mcell(f"{cst / 1e8:,.0f}" if np.isfinite(cst) else "미정", "억" if np.isfinite(cst) else "", "총비용")
+                        + mcell(f"{float(r['extra_p50']) / 1e8:,.0f}", "억", "계획 차액")
+                        + mcell(f"{float(r['co2_p50']):,.0f}", "t", "탄소") + "</div></div>")
+                    prev = m80
+                st.markdown('<div class="cands">' + "".join(steps_html) + "</div>", unsafe_allow_html=True)
                 cap(f"계획 {out['n_evaluated']}개를 계산했다(같은 난수로 비교, 후보는 {n_screen}회, 파레토 앞면은 150회). 걸음 규칙: "
                     "지체상금을 뺀 비용 1원당 P80 공기가 가장 많이 주는 장비를 하나 늘린다(지체상금은 상한에 닿으면 계획끼리 차이가 "
                     "없어서 뺀다). 총비용 = 처리 원가(총사업비 단가 × 물량) + 계획 간 차액(장비 "

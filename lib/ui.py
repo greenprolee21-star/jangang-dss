@@ -51,6 +51,55 @@ section[data-testid="stSidebar"] [data-testid="stNumberInput"] input {font-size:
 .dtab td {padding:8px 12px; border-bottom:1px solid #f1f3f5; color:var(--ink); vertical-align:top;}
 .dtab tbody tr:last-child td {border-bottom:none;}
 .dtab tbody tr:hover td {background:#f8fafc;}
+/* 표 대신 쓰는 부품 (app.zchip·met·bar_table·cand_cards): 구역 색 칩 + 공법·장비 이모지, 수치 칸, 막대 칸 */
+.zchip {display:inline-flex; align-items:center; gap:4px; padding:2px 9px 2px 7px; margin:0 4px 4px 0; border-radius:999px;
+  font-size:12.5px; font-weight:700; color:var(--ink); border:1px solid var(--line); background:var(--panel2); white-space:nowrap;}
+.tag2 {display:inline-block; font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap;
+  background:var(--panel2); color:var(--sub) !important; margin:0 3px 3px 0;}
+.tag2.ok {background:#dcfce7; color:#166534 !important;} .tag2.no {background:#fee2e2; color:#991b1b !important;}
+.tag2.now {background:var(--accent-soft); color:var(--accent-ink) !important;}
+.cands {display:flex; flex-direction:column; gap:8px; margin:2px 0 12px;}
+.cand {display:grid; grid-template-columns:36px minmax(230px,1.15fr) minmax(0,3fr); gap:14px; align-items:center;
+  padding:11px 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel);}
+.cand.on {border-color:rgba(59,130,246,.55); background:rgba(59,130,246,.05);}
+.cand .rk {width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  font-weight:800; font-size:14px; background:var(--panel2); color:var(--sub) !important;}
+.cand.on .rk {background:var(--accent); color:#fff !important;}
+.cand .eq {font-size:12px; color:var(--mute); margin-top:1px; line-height:1.6;}
+.mets {display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px;}
+.met {padding:3px 0 3px 10px; border-left:2px solid var(--line); min-width:0;}
+.met b {display:block; font-size:16px; font-weight:800; color:var(--ink); line-height:1.25; font-variant-numeric:tabular-nums;
+  white-space:nowrap;}
+.met b small {font-size:11.5px; font-weight:600; color:var(--sub); margin-left:2px;}
+.met span {display:block; font-size:11.5px; color:var(--mute); margin-top:1px;}
+.met.ok {border-left-color:#86efac;} .met.ok b {color:var(--good);}
+.met.warn {border-left-color:#fca5a5;} .met.warn b {color:var(--red);}
+@media (max-width:1000px){.cand{grid-template-columns:32px minmax(0,1fr);} .cand .mets{grid-column:1 / -1;
+  grid-template-columns:repeat(3,minmax(0,1fr));}}
+.zmx {display:grid; gap:12px; margin:2px 0 10px;}
+.zcol {border:1px solid var(--line); border-radius:10px; background:var(--panel); overflow:hidden;}
+.zcol .zh {padding:10px 14px 9px; border-bottom:1px solid var(--line);}
+.zcol .zn {font-weight:800; font-size:15px;} .zcol .zd {font-size:12px; color:var(--mute); margin-top:1px;}
+.mline {display:flex; gap:10px; align-items:flex-start; padding:10px 14px; border-bottom:1px solid #f1f3f5;}
+.mline:last-child {border-bottom:none;}
+.mline .mi {font-size:17px; width:30px; min-width:30px; height:30px; border-radius:8px; background:var(--panel2);
+  display:flex; align-items:center; justify-content:center;}
+.mline .mb {flex:1; min-width:0;}
+.mline .mt {font-size:12px; color:var(--mute); font-weight:600;}
+.mline .mv {font-size:15px; font-weight:800; color:var(--ink); margin:1px 0 3px;}
+.mline .mv small {font-size:12px; font-weight:600; color:var(--sub); margin-left:3px;}
+.split {display:flex; height:7px; border-radius:4px; overflow:hidden; margin:5px 0 3px; background:var(--panel2);}
+.split i {display:block; height:100%;}
+@media (max-width:900px){.zmx{grid-template-columns:minmax(0,1fr) !important;}}
+.dtab.bt th {white-space:normal; vertical-align:bottom; line-height:1.3;}
+.dtab.bt td {vertical-align:middle;}
+.dtab .zt {font-size:.74rem; color:var(--mute); font-weight:500; margin-left:4px;}
+.dtab td.bc {min-width:78px; padding-top:5px; padding-bottom:5px; vertical-align:middle;}
+.cb {position:relative; height:24px; display:flex; align-items:center; justify-content:flex-end; padding-right:6px;
+  font-variant-numeric:tabular-nums;}
+.cb i {position:absolute; left:0; top:4px; bottom:4px; border-radius:4px; background:#dbeafe;}
+.cb span {position:relative; font-weight:600;}
+.cb.best span {color:var(--good); font-weight:800;} .cb.best i {background:#bbf7d0;}
 /* 맨 위 대시보드 제목 */
 .apptitle {padding:2px 0 12px; margin-bottom:10px; border-bottom:1px solid var(--line);}
 .apptitle .at1 {font-size:1.35rem; font-weight:800; color:var(--ink) !important; letter-spacing:-.02em;}
