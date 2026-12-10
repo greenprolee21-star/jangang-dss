@@ -7,7 +7,8 @@
   모형들이 같은 인체 좌표를 쓰기 때문에 그대로 불러오면 제자리에 놓인다 (위치를 따로 맞추지 않았다).
   모양은 고치지 않고 색·투명도만 바꿔 그린다.
 
-파일은 static/organs/*.glb에 두고 Streamlit 정적 서빙(/app/static/organs/...)으로 받는다.
+파일은 static/organs/*.glb에 두고 Streamlit 정적 서빙으로 받는다.
+경로는 실행 중에 알아낸다. 로컬은 /app/static/..., Streamlit Cloud는 /~/+/app/static/... 이다.
 three.js는 jsDelivr CDN에서 불러오므로 인터넷 연결이 필요하다.
 이 파일은 계산하지 않는다. lib/health.py가 만든 장기별 연구 목록을 받아 그린다.
 """
@@ -97,8 +98,18 @@ function resize(){
   renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); fit();}
 new ResizeObserver(resize).observe(stage); resize();
 
+// 앱이 어느 경로에 올라가 있는지 알아낸다. 로컬은 '/', Streamlit Cloud는 '/~/+/'라서
+// '/app/static/...'으로 적으면 Cloud에서 껍데기 HTML이 돌아온다.
+const APP_BASE = (() => {
+  for (const u of [document.baseURI, (() => { try { return window.parent.location.href; } catch (e) { return ''; } })()]) {
+    if (!u || u.startsWith('about:')) continue;
+    try { return new URL('.', u).pathname; } catch (e) {}
+  }
+  return '/';
+})();
+
 const loader = new GLTFLoader();
-const load = f => new Promise((res, rej)=>loader.load('/app/static/organs/' + f, g=>res(g.scene), undefined, rej));
+const load = f => new Promise((res, rej)=>loader.load(APP_BASE + 'app/static/organs/' + f, g=>res(g.scene), undefined, rej));
 // 반투명 껍데기. transmission(굴절)은 화면 크기가 잡히기 전에 만들면 빈 화면이 되어 쓰지 않는다
 const bodyMat = new THREE.MeshStandardMaterial({color:0x9fb3cc, transparent:true, opacity:.11, roughness:.3,
   metalness:0, side:THREE.DoubleSide, depthWrite:false});
