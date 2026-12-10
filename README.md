@@ -25,6 +25,25 @@
 
 ---
 
+## 배포 (Streamlit Community Cloud, 무료)
+
+1. share.streamlit.io에 GitHub 계정으로 로그인한다.
+2. **New app** → 저장소 `greenprolee21-star/jangang-dss`, 브랜치 `main`, 파일 `app.py`.
+3. Python 버전은 3.12를 고른다. 패키지는 `requirements.txt`를 자동으로 읽는다.
+4. Secrets는 **없어도 돌아간다.** `SUPABASE_URL`·`SUPABASE_ANON_KEY`를 넣지 않으면
+   `data/`의 CSV를 읽는다 (`lib/db.py`). `SUPABASE_SERVICE_KEY`는 절대 넣지 않는다.
+
+배포에 필요한 것은 전부 저장소에 들어 있다.
+
+- 3D 인체 모형 `static/organs/*.glb` (28 MB, CC BY 4.0 — `docs/ATTRIBUTION_3D.md`)
+- 정적 서빙은 `.streamlit/config.toml`의 `enableStaticServing = true`로 켜 둔다.
+- three.js는 jsDelivr CDN에서 받으므로 인터넷 연결이 필요하다.
+
+커밋하지 않는 것: `data/external/`(원자료), `verify/sources/`(문헌 발췌), `.streamlit/secrets.toml`(키).
+앱은 이 셋이 없어도 동작한다.
+
+---
+
 ## v1: 장항제련소 재자연화 로드맵 DSS
 
 장항제련소 재자연화 로드맵 결정을 위한 모니터링–치유 연계 의사결정 지원 대시보드.

@@ -37,7 +37,10 @@ HuBMAP이 같은 CC BY 4.0으로 재배포하지만, 상업적으로 쓸 때는 
 - 위성영상(대체): EOxCloudless (Sentinel-2, CC BY-NC-SA 4.0 — 비상업 이용)
 - 지형: Terrain Tiles (Mapzen·AWS), SRTM·GMTED2010 courtesy of USGS
 
-## 내려받아 두는 법 (clone 뒤 한 번)
+## 내려받아 두는 법 (원본을 다시 받고 싶을 때)
+
+`static/organs/*.glb`는 이제 저장소에 들어 있어서 clone만 하면 바로 돌아간다.
+아래는 원본을 다시 받아 `data/v2/organs3d/`에 두고 싶을 때의 절차다.
 
 모형 파일은 용량(28.7 MB) 때문에 커밋하지 않는다. ⑨ 화면의 3D 인체가 비어 보이면 아직 없는 것이다.
 

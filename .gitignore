@@ -5,7 +5,6 @@
 __pycache__/
 data/external/
 data/v2/organs3d/
-static/organs/
 verify/.local/
 verify/sources/
 docs/screenshots/
