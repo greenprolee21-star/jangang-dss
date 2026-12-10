@@ -1,0 +1,4 @@
+soil,texture,ph,as_init_mgkg,eff_2h_pct,eff_soak24h_pct,eff_3x1h_pct,meets_region1_after_soak,source_id,note
+논,미사질양토,6.1,59.2,21.5,36.1,32.2,예,PARAM-WASH_EFF,"임진우 외 2014. 0.5 M 인산암모늄, pH 6, 고액비 1:5. 24시간 담근 뒤 1시간 세척 시 예상 농도 21.1 mg/kg (1지역 25 충족)"
+밭,사양토,6.9,30.8,12.3,21.4,18.3,아니오,PARAM-WASH_EFF,"같은 조건. 담근 뒤 예상 농도 29.6 mg/kg (1지역 25 초과). 토양별 철·알루미늄 산화물 값은 PDF 표 글자가 섞여 어느 토양 값인지 확정하지 못함 [미확인]"
+임야,사질토,7.2,53.1,14.4,26.4,22.2,아니오,PARAM-WASH_EFF,"같은 조건. 담근 뒤 예상 농도 63.2 mg/kg (2지역 50 초과)"

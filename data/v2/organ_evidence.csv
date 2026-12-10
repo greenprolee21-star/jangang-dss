@@ -1,0 +1,9 @@
+organ,organ_name,iarc,iarc_note,model,conc_low_um,conc_high_um,effect,source_id,caveat
+lung,폐,sufficient,IARC 100C 충분한 근거,사람 iPSC 폐 오가노이드,36.84,36.84,생존율 50% 감소 농도 (IC50),SRC-MTB-LUNG,1시간 급성 노출 실험이라 장기 노출 연구와 같은 축에 놓고 비교할 수 없음
+bladder,방광,sufficient,IARC 100C 충분한 근거,사람 3차원 방광 점막 모델,5,10,5 µM에서 독성 없음·10 µM부터 세포 변화,SRC-TOXICS2025-BLADDER,24시간 노출. 원문은 NOEC·LOEC라는 표현을 쓰지 않음
+skin,피부,sufficient,IARC 100C 충분한 근거,사람 3차원 피부 모델,0.05,0.5,0.05 µM에서 산화 스트레스·0.5 µM에서 세포 사멸,SRC-WEIN2018,6개월 만성 노출 실험. 시험한 가장 낮은 농도에서도 변화가 보였음
+brain,뇌,none,IARC 분류 없음 (발암이 아닌 발달 영향),사람 iPSC 대뇌 오가노이드,0.1,1.6,0.1 µM에서 신경 분화 지표 변화,SRC-WU2025,발달 단계 세포 실험. 성인 뇌에 그대로 적용할 수 없음
+gut,대장,none,IARC 분류 없음,사람 대장암 환자 유래 오가노이드,1,2,2 µM에서 생존율 약 50% 감소 (기증자 2명),SRC-CHEMSCI2024-COLON,암세포 유래 오가노이드라 정상 장 조직과 다름
+kidney,신장,limited,IARC 100C 제한적 근거,사람 신장 전구세포 (2차원),4.5,4.5,세포 성질 변화 (상피-간엽 전환),SRC-SINGHAL2023,오가노이드가 아닌 평면 배양 세포. 사람 신장 오가노이드 비소 연구는 찾지 못함
+liver,간,limited,IARC 100C 제한적 근거,,,,사람 간 오가노이드 비소 연구를 찾지 못함,,2차원 간세포 연구만 있음
+heart,심혈관,none,IARC 분류 없음 (발암이 아닌 영향),,,,사람 심혈관 오가노이드 비소 연구를 찾지 못함,,고농도 음용수 지역의 역학 연구만 있음

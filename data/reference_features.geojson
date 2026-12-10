@@ -6,14 +6,14 @@
    "properties": {
     "name": "전망산 (구 장항제련소 굴뚝)",
     "kind": "landmark",
-    "source": "OSM node via Nominatim, © OpenStreetMap contributors (ODbL)",
-    "ground_m": 34.3
+    "source": "OSM way man_made=chimney (Overpass), © OpenStreetMap contributors (ODbL)",
+    "ground_m": 70.5
    },
    "geometry": {
     "type": "Point",
     "coordinates": [
-     126.66426,
-     36.00755
+     126.66625,
+     36.00782
     ]
    }
   },

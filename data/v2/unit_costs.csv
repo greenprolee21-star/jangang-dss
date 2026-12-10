@@ -1,0 +1,6 @@
+cost_id,method,basis,label,low,high,unit,currency,price_year,status,source_id,note
+WASH,D,FRTR,토양세척 단가 (미국 FRTR),70,187,m³,USD,2006,sourced,SRC-FRTR-WASH,"대규모 부지 70, 소규모 부지 187 달러/m³ (RACER 2006 분석). RACER 시나리오의 오염물질은 비소가 아닌 SVOC"
+PHYTO,C,FRTR,식물정화 면적 단가 (미국 FRTR),0.42,7,ft²,USD,2006,sourced,SRC-FRTR-PHYTO,시나리오 A~D 'COST PER SQUARE FOOT $2 $7 $0.42 $1'의 최소~최대 (RACER 2006). 면적 × 단가로 계산 (m³ 단가 × 깊이는 RACER의 얕은 체적 가정 때문에 약 10배 과대라 적대적 검증에서 지적됨). 월동 대책 비용 미포함
+DISP,F,FRTR,굴착·운반·외부 처분 단가 (미국 FRTR),300,510,t,USD,,sourced,SRC-FRTR-DISP,300~510 달러/메트릭톤. 굴착·운반·허가시설 처분 포함. 기준연도 표기가 없어 물가 보정 없이 환율만 곱함(가정)
+WASH_JH,D,JANGHANG,"토양세척 계약 단가 (장항 매입 1~3공구, 2017년 진행 중)",235660,235660,m³,KRW,2017,sourced,SRC-KECO2017,"'정화단가는 토양 세제곱미터 당 23만 5,660원' — 2017년 진행 중인 1~3공구의 굴착·세척 정화단가(준공 실적 아님). 2017년 명목가, 국내 물가 보정 안 함(가정)"
+STAB_JH,B,JANGHANG,대안공법 단가 (장항 송림숲 위해성평가 구역: 안정화·복토·식생),,,m³,KRW,2017,sourced,SRC-KECO2017,"원문 사업비 164억 3,200만 원 ÷ 오염토양 12만 8,263 m³를 코드가 계산 (cost_references.csv의 JANGHANG_ALT_2017). 2017년 명목가. 미국 FRTR 기준에서도 이 값을 쓴다: FRTR 원위치 안정화 단가($50~80/m³)는 기준연도가 없는 구판(인용 문헌 최신 2000년)이라 2006년 물가로 보정한 다른 단가와 시점이 맞지 않아 적대적 검증에서 반박됨"

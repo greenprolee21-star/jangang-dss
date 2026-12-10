@@ -1,0 +1,22 @@
+param_id,label,value,unit,status,source_id,note
+RFD_KR,비소 경구 비발암참고치 (한국 지침),0.0003,mg/kg-day,sourced,SRC-MOE-RAG-F6,환경부 토양 위해성평가 지침 별지 제6호서식. 2025-11-05 시행
+SF_KR,비소 경구 발암계수 (한국 지침),1.5,1/(mg/kg-day),sourced,SRC-MOE-RAG-F6,같은 서식
+RFD_EPA,비소 경구 비발암참고치 (미국 EPA IRIS 2025),0.00006,mg/kg-day,sourced,SRC-IRIS-IAS2025,2025-01-13 갱신. 한국 지침값보다 5배 엄격
+SF_EPA,비소 경구 발암계수 (미국 EPA IRIS 2025),32,1/(mg/kg-day),sourced,SRC-IRIS-IAS2025,방광암+폐암 합산. 한국 지침값보다 약 21배 엄격
+CRS_ADULT,성인 토양 섭취량,100,mg/day,sourced,SRC-MOE-RAG-F3,별지 제3호서식
+CRS_CHILD,어린이 토양 섭취량,200,mg/day,sourced,SRC-MOE-RAG-F3,별지 제3호서식
+BW_ADULT,성인 체중,64.5,kg,sourced,SRC-MOE-RAG-F3,별지 제3호서식
+BW_CHILD,어린이 체중,16.7,kg,sourced,SRC-MOE-RAG-F3,별지 제3호서식
+EF_RESID,주거·농업지역 노출빈도,350,days/year,sourced,SRC-MOE-RAG-F6,별지 제6호서식 (11)
+ED_CANCER,발암 노출기간 (어린이 6 + 성인 19),25,years,sourced,SRC-MOE-RAG-F6,별지 제6호서식 (12)
+AT_CANCER,발암 평균시간,25550,days,sourced,SRC-MOE-RAG-F3,별지 제3호서식 (= 70년)
+PM10_DEFAULT,실외 PM10 기본값,0.07,mg/m³,sourced,SRC-MOE-RAG-F3,별지 제3호서식. 측정값이 없을 때 쓰는 값
+FRS_SOIL,먼지 중 토양 유래 비율,0.4,unitless,sourced,SRC-MOE-RAG-F3,별지 제3호서식
+IVBA_LOW,장항 토양 비소 생물학적접근성 구역 대표값 하한,28.2,%,sourced,SRC-YANG2014,구역별 상위 90% 대표값의 범위 28.2~65.8%. 개별 시료 범위는 8.7~66.3%(평균 29.3%)로 더 넓다
+IVBA_HIGH,장항 토양 비소 생물학적접근성 구역 대표값 상한,65.8,%,sourced,SRC-YANG2014,같은 연구. 구역별 상위 90% 대표값
+URINE_JH,"장항 주변지역 주민 소변 총비소 (기하평균, µg/L)",8.39,µg/L,sourced,SRC-KIM2016,2009년 주민건강영향조사 노출군 572명. 같은 단위로 비교하려면 µg/g cr 값(노출군 9.13 vs 대조군 8.36)을 써야 한다
+URINE_CTRL,대조지역 주민 소변 총비소 (기하평균),8.36,µg/g cr,sourced,SRC-KIM2016,같은 조사 대조군 413명. 노출군 9.13 µg/g cr과 거의 같음
+URINE_EXCR,섭취 비소의 소변 배설 비율 (하한),45,%,sourced,SRC-ATSDR-AS,1~3일 안에 45~85% 배설. 노출량을 크게 보는 쪽인 하한 45%를 쓴다
+URINE_VOL,성인 하루 소변량,2,L/day,sourced,SRC-EFSA2024,EFSA 2024 기본값
+PEF_BASE,입자 배출계수 (평상시·바람에 의한 비산),1360000000,m³/kg,sourced,SRC-EPA-SSG2002,EPA SSG 2002 식 4-5의 상·공업 시나리오 풍식 기본값 1.36E+9. 주거 시나리오 값은 원문에 없어 이 값을 평상시 비교용으로 쓴다
+PEF_CONST,입자 배출계수 (공사 중·부지 밖 거주자),440000000,m³/kg,sourced,SRC-EPA-SSG2002,4.40E+8. 평상시보다 약 3배 더 많이 날림

@@ -1,0 +1,18 @@
+param_id,value,unit,status,note
+GROUND_L_M,800.0,m,fitted,낮은 배출원 거리 척도. 후보 50·100·200·400·800 중 묶음 교차검증으로 고름 (굴뚝+시설)
+GROUND_B,2.0,,fitted,낮은 배출원 감소 지수. 후보 1·2·3 중 묶음 교차검증으로 고름
+CV_L50_B1,0.516,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L50_B2,0.5351,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L50_B3,0.5601,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L100_B1,0.516,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L100_B2,0.5322,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L100_B3,0.5555,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L200_B1,0.516,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L200_B2,0.5274,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L200_B3,0.5479,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L400_B1,0.516,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L400_B2,0.5188,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L400_B3,0.5367,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L800_B1,0.516,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L800_B2,0.516,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE
+CV_L800_B3,0.5235,log,validation,굴뚝+시설 모형의 후보별 묶음 교차검증 RMSE

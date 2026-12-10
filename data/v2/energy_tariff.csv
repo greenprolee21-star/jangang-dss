@@ -1,0 +1,10 @@
+season,band,won_per_kwh,hours,source_id,note
+summer,off,116.0,22 23 0 1 2 3 4 5 6 7,SRC-KEPCO-2026TOU,산업용(을) 고압A 선택Ⅱ. 여름 6~8월. 경부하 22~08시
+summer,mid,163.8,8 9 10 11 12 13 14 21,SRC-KEPCO-2026TOU,중간부하 08~15시·21~22시
+summer,peak,229.0,15 16 17 18 19 20,SRC-KEPCO-2026TOU,최대부하 15~21시
+spring_fall,off,116.0,22 23 0 1 2 3 4 5 6 7,SRC-KEPCO-2026TOU,봄·가을 3~5월·9~10월. 평일 기준 (주말 할인은 작업일이 평일이라 쓰지 않음)
+spring_fall,mid,133.4,8 9 10 11 12 13 14 21,SRC-KEPCO-2026TOU,
+spring_fall,peak,150.9,15 16 17 18 19 20,SRC-KEPCO-2026TOU,
+winter,off,123.0,22 23 0 1 2 3 4 5 6 7,SRC-KEPCO-2026TOU,겨울 11~2월. 시간대 변경 없음
+winter,mid,164.0,8 12 13 14 15 19 20 21,SRC-KEPCO-2026TOU,중간부하 08~09·12~16·19~22시
+winter,peak,204.6,9 10 11 16 17 18,SRC-KEPCO-2026TOU,최대부하 09~12·16~19시

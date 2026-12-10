@@ -24,10 +24,22 @@ def _secrets_file_exists() -> bool:
     return any(p.exists() for p in paths)
 
 
+PROJECT_SECRETS = Path(__file__).resolve().parent.parent / ".streamlit" / "secrets.toml"
+
+
 def secret(name: str) -> str | None:
-    """환경변수 → secrets.toml(있을 때만) 순서로 키를 찾는다. 없으면 None."""
+    """환경변수 → 프로젝트 .streamlit/secrets.toml → Streamlit secrets 순서로 키를 찾는다. 없으면 None.
+    서버를 다른 폴더에서 켜도(작업 폴더가 프로젝트가 아니어도) 프로젝트의 secrets.toml을 읽는다."""
     if os.environ.get(name):
         return os.environ[name]
+    if PROJECT_SECRETS.exists():
+        import tomllib
+        try:
+            v = tomllib.loads(PROJECT_SECRETS.read_text(encoding="utf-8")).get(name)
+            if v:
+                return str(v)
+        except Exception:
+            pass
     if not _secrets_file_exists():
         return None
     try:
@@ -49,9 +61,15 @@ def open_meteo_annual_radiation(year: int = 2025, lat: float = SITE_LAT, lon: fl
         headers=UA, timeout=30,
     )
     r.raise_for_status()
-    vals = [v for v in r.json()["daily"]["shortwave_radiation_sum"] if v is not None]
+    d = r.json()["daily"]
+    monthly = [0.0] * 12
+    for day, v in zip(d["time"], d["shortwave_radiation_sum"]):
+        if v is not None:
+            monthly[int(day[5:7]) - 1] += v / 3.6
+    vals = [v for v in d["shortwave_radiation_sum"] if v is not None]
     mj = sum(vals)
-    return {"year": year, "days": len(vals), "mj_m2": round(mj, 1), "kwh_m2": round(mj / 3.6, 1)}
+    return {"year": year, "days": len(vals), "mj_m2": round(mj, 1), "kwh_m2": round(mj / 3.6, 1),
+            "monthly_kwh_m2": [round(m, 1) for m in monthly]}
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
